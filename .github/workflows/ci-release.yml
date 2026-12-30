@@ -1,0 +1,145 @@
+name: Cross-Platform CI & Release
+
+on:
+  push:
+    branches: [main, master]
+    # v0.4.1 ships the two manually verified ZIPs from the maintainer.
+    tags: ["v*", "!v0.4.1"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  PYTHONUTF8: "1"
+  BATON_VERSION: "0.4.1"
+
+jobs:
+  build-and-test:
+    name: Build & Test (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: windows-x86_64
+            archive: zip
+          - os: macos-latest
+            label: macos-arm64
+            archive: tar.gz
+          - os: ubuntu-latest
+            label: linux-x86_64
+            archive: tar.gz
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate release tag
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "v$BATON_VERSION"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cargo cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build, test, package and verify extracted Windows archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/build-windows.ps1 -Version $env:BATON_VERSION
+
+      - name: Install, test, and build frontend
+        if: runner.os != 'Windows'
+        working-directory: web
+        run: |
+          npm ci
+          npm test
+          npm run build
+          node scripts/notices.cjs --check
+
+      - name: Run Rust workspace tests and build release binary
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          cargo test --workspace --locked
+          touch crates/baton-server/src/main.rs
+          sep=$'\037'
+          flags="${CARGO_ENCODED_RUSTFLAGS:-}"
+          if [[ -z "$flags" && -n "${RUSTFLAGS:-}" ]]; then
+            read -r -a original <<< "$RUSTFLAGS"
+            flags="$(IFS="$sep"; printf '%s' "${original[*]}")"
+          fi
+          for mapping in "$HOME=/build" "${CARGO_HOME:-$HOME/.cargo}=/cargo" "$PWD=/baton"; do
+            flags+="${flags:+$sep}--remap-path-prefix=$mapping"
+          done
+          export CARGO_ENCODED_RUSTFLAGS="$flags"
+          cargo build --release --locked --bin baton
+          mkdir -p bin
+          cp target/release/baton bin/baton
+          cp web/node_modules/typescript/lib/typescript.js bin/typescript.cjs
+          cp web/node_modules/typescript/LICENSE.txt bin/TypeScript-LICENSE.txt
+          cp web/node_modules/typescript/ThirdPartyNoticeText.txt bin/TypeScript-NOTICES.txt
+          chmod +x start.sh bin/baton
+          python qa/smoke.py
+
+      - name: Package and verify extracted Unix archive
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          PKG="baton-v${BATON_VERSION}-${{ matrix.label }}"
+          STAGE="$(mktemp -d)"
+          mkdir -p dist "$STAGE/$PKG/bin" "$STAGE/$PKG/web" "$STAGE/$PKG/qa"
+          cp bin/baton bin/typescript.cjs bin/TypeScript-LICENSE.txt bin/TypeScript-NOTICES.txt "$STAGE/$PKG/bin/"
+          cp start.sh README.md CHANGELOG.md CONTRIBUTING.md THIRD_PARTY_RUST.txt "$STAGE/$PKG/"
+          cp web/THIRD_PARTY_NOTICES.txt "$STAGE/$PKG/web/"
+          cp qa/smoke.py qa/README.md "$STAGE/$PKG/qa/"
+          tar -czf "dist/$PKG.tar.gz" -C "$STAGE" "$PKG"
+          mkdir "$STAGE/verify package"
+          tar -xzf "dist/$PKG.tar.gz" -C "$STAGE/verify package"
+          python "$STAGE/verify package/$PKG/qa/smoke.py"
+
+      - name: Upload verified build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: baton-${{ matrix.label }}
+          path: dist/baton-v${{ env.BATON_VERSION }}-${{ matrix.label }}.${{ matrix.archive }}
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    permissions:
+      contents: write
+    needs: build-and-test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: release-assets/*

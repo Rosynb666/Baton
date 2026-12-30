@@ -1,0 +1,14 @@
+target
+web/node_modules
+web/dist
+data
+bin
+.git
+*.db*
+.env
+.env.*
+**/.env*
+**/*.sqlite*
+**/*.db*
+**/*.log
+qa/logs

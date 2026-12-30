@@ -1,0 +1,153 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -209,6 +209,7 @@
+  "baton-schema",
+  "eventsource-stream",
+  "futures",
++ "http",
+  "reqwest",
+  "serde",
+  "serde_json",
+--- a/crates/baton-engine/src/lib.rs
++++ b/crates/baton-engine/src/lib.rs
+@@ -2051,4 +2051,91 @@
+         let _ = cancel_trigger.await;
+         assert_eq!(cancelled.status, RunStatus::Cancelled);
+     }
++    fn probe_graph(items: &[(&str, &str, Option<&str>)]) -> WorkflowGraph {
++        let mut g = WorkflowGraph {
++            id: "probe".into(), name: "probe".into(), description: String::new(),
++            max_budget_usd: 1.0, created_at: Utc::now(), updated_at: Utc::now(),
++            nodes: vec![], edges: vec![],
++        };
++        for &(source, model, image) in items {
++            let mut input = NodeConfig { input_text: format!("text from {source}"), ..Default::default() };
++            if let Some(png) = image {
++                input.attachments.push(baton_schema::InputAttachment {
++                    id: format!("att_{source}"), name: format!("{source}.png"),
++                    kind: AttachmentKind::Image, mime_type: "image/png".into(),
++                    base64_data: Some(png.into()), content_text: String::new(),
++                    token_estimate: 1, source_path: None,
++                });
++            }
++            g.nodes.push(WorkflowNode {
++                id: source.into(), label: source.into(), kind: NodeKind::Input,
++                domain_tag: "input".into(), position: Position::default(), config: input,
++            });
++            g.nodes.push(WorkflowNode {
++                id: model.into(), label: model.into(), kind: NodeKind::LlmExpert,
++                domain_tag: "general".into(), position: Position::default(),
++                config: NodeConfig { provider_id: Some("fixture".into()), model: Some(model.into()),
++                    enable_cache: true, user_template: "{{ input }}".into(), ..Default::default() },
++            });
++            g.edges.push(WorkflowEdge {
++                id: format!("edge_{source}"), source: source.into(), target: model.into(),
++                source_handle: None, target_handle: None, label: None, is_feedback: false,
++            });
++        }
++        g
++    }
++    async fn probe_run(engine: &HarnessEngine, graph: &WorkflowGraph) -> WorkflowRun {
++        let req = StartRunRequest::default();
++        let (run, targets) = engine.prepare_run(graph, &req).unwrap();
++        let (tx, _rx) = broadcast::channel(128);
++        let mut p = mock_providers().remove("mock-demo").unwrap();
++        p.id = "fixture".into();
++        p.kind = ProviderKind::OpenaiCompatible;
++        p.base_url = "https://fixture.invalid/v1".into();
++        p.api_key = "dummy".into();
++        let providers = HashMap::from([(p.id.clone(), p)]);
++        engine.execute_run(graph.clone(), providers, run, targets, req, tx).await.unwrap()
++    }
++    #[tokio::test]
++    async fn probe_m01_images_belong_to_their_own_branch() {
++        let red = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
++        let blue = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC";
++        let graph = probe_graph(&[("a","m_a",Some(red)),("b","m_b",Some(blue))]);
++        let engine = HarnessEngine::new(Arc::new(MemoryStore::new()));
++        let result = probe_run(&engine, &graph).await;
++        assert_eq!(result.status, RunStatus::Completed);
++        let requests = baton_providers::CAPTURE.lock().unwrap().clone();
++        let mut actual = Vec::new();
++        for (model, source) in [("m_a","a"), ("m_b","b")] {
++            let body = requests.iter().find(|r| r["model"]==model).unwrap();
++            let parts = body["messages"][0]["content"].as_array().unwrap();
++            let text = parts[0]["text"].as_str().unwrap();
++            assert_eq!(text,format!("text from {source}\n\n[Attached Image: {source}.png (image/png)]"));
++            let mut pictures: Vec<_> = parts.iter().filter_map(|p| p["image_url"]["url"].as_str())
++               .map(|s| match s.split_once(',').unwrap().1 {
++                   x if x == red => "red", x if x == blue => "blue", _ => "unknown" }).collect();
++            pictures.sort();
++            println!("model={model}, text={text:?}, expected_images=1, actual_images={}, colors={pictures:?}",pictures.len());
++            actual.push(pictures);
++        }
++        assert_eq!(actual, vec![vec!["red"],vec!["blue"]]);
++    }
++    #[tokio::test]
++    async fn probe_m02_error_response_must_not_be_cached() {
++        let graph = probe_graph(&[("prompt","partial",None)]);
++        let store = Arc::new(MemoryStore::new());
++        let engine = HarnessEngine::new(store.clone());
++        let mut actual = Vec::new();
++        for n in 1..=2 {
++            let result = probe_run(&engine,&graph).await;
++            let state = &result.node_states["partial"];
++            let requests = baton_providers::CAPTURE.lock().unwrap().iter()
++                .filter(|r| r["model"] == "partial").count();
++            let content = state.output.as_ref().map(|art| &art.content);
++            println!("run={n}, workflow={:?}, node={:?}, text={content:?}, error={:?}, cache_hits={}, cumulative_requests={requests}",
++                result.status, state.status, state.error, result.cache_hits);
++            actual.push((result.status.clone(), state.status.clone(), result.cache_hits));
++        }
++        assert_eq!(actual, vec![(RunStatus::Failed, NodeRunStatus::Failed, 0); 2]);
++    }
+ }
+--- a/crates/baton-providers/Cargo.toml
++++ b/crates/baton-providers/Cargo.toml
+@@ -13,3 +13,5 @@
+ serde_json.workspace = true
+ tokio.workspace = true
+ tracing.workspace = true
++
++http = "1"
+--- a/crates/baton-providers/src/lib.rs
++++ b/crates/baton-providers/src/lib.rs
+@@ -506,11 +506,27 @@
+             builder = builder.header(k, v);
+         }
+ 
+-        let resp = builder
+-            .send()
+-            .await
+-            .with_context(|| format!("Failed connecting to OpenAI-compatible endpoint {url}"))?;
+-
++        // Local tests only. Materialize the real serialized request without transport.
++        let built = builder.build()?;
++        let request: Value = serde_json::from_slice(built.body().unwrap().as_bytes().unwrap())?;
++        let name = request["model"].as_str().unwrap().to_owned();
++        CAPTURE.lock().unwrap().push(request);
++        let sse = match name.as_str() {
++            "partial" => concat!(
++                "data: {\"choices\":[{\"delta\":{\"content\":\"unfinished\"}}]}\n\n",
++                "event: error\ndata: {\"error\":{\"message\":\"synthetic stream failure\",\"type\":\"server_error\"}}\n\n",
++            ),
++            "m_a" | "m_b" => concat!(
++                "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n",
++                "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
++                "data: [DONE]\n\n",
++            ),
++            _ => panic!("no fixture for {name}"),
++        };
++        let resp = reqwest::Response::from(http::Response::builder()
++            .status(200)
++            .header("content-type", "text/event-stream")
++            .body(sse)?);
+         let status = resp.status();
+         if !status.is_success() {
+             let err_text = resp.text().await.unwrap_or_default();
+@@ -1251,3 +1267,5 @@
+     (prompt_tokens as f64 / 1_000_000.0) * in_per_m
+         + (completion_tokens as f64 / 1_000_000.0) * out_per_m
+ }
++
++pub static CAPTURE: std::sync::Mutex<Vec<Value>> = std::sync::Mutex::new(Vec::new());

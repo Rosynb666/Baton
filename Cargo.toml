@@ -1,0 +1,37 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/baton-schema",
+    "crates/baton-prompt",
+    "crates/baton-providers",
+    "crates/baton-sandbox",
+    "crates/baton-engine",
+    "crates/baton-server",
+]
+
+[workspace.package]
+version = "0.4.1"
+edition = "2021"
+
+[workspace.dependencies]
+anyhow = "1"
+axum = { version = "0.8", features = ["json"] }
+blake3 = "1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive", "env"] }
+eventsource-stream = "0.2"
+futures = "0.3"
+mime_guess = "2"
+minijinja = { version = "2", features = ["builtins", "json"] }
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+rust-embed = "8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tower-http = { version = "0.6", features = ["cors", "fs", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4", "serde"] }
