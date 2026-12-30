@@ -1,24 +1,39 @@
 <p align="center">
-  <img src="docs/assets/baton.jpg" width="174" alt="Baton">
-</p>
-
-<h1 align="center">Baton · 本地多模型工作流画布</h1>
-
-<p align="center">
-  把模型、本机 Agent、代码检查和人工评审连在一张画布上。<br>
-  逐步查看输出、耗时和费用，改完一个节点就能从那里继续运行。
+  <a href="docs/assets/baton.jpg">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cover-dark.jpg">
+      <img src="docs/assets/cover.jpg" width="100%" alt="Baton · 本地多模型工作流画布">
+    </picture>
+  </a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Rosynb666/Baton/releases/tag/v0.4.1"><strong>下载 v0.4.1</strong></a> ·
-  <a href="#试跑产品策划示例">无密钥试用</a> ·
-  <a href="#一起维护-baton"><strong>招募共同维护者</strong></a> ·
+  <strong>在一张画布上，让多个模型接力完成任务。</strong><br>
+  连接模型、本机 Agent、代码检查和人工评审，逐步查看输出、耗时与费用。
+</p>
+
+<p align="center">
+  <a href="https://github.com/Rosynb666/Baton/releases/download/v0.4.1/baton-v0.4.1-windows-x86_64-release.zip"><img src="docs/assets/windows.png" height="38" alt="下载 Windows x64 便携版"></a>
+  <a href="https://github.com/Rosynb666/Baton/releases/download/v0.4.1/baton-v0.4.1-macos-arm64-release.zip"><img src="docs/assets/macos.png" height="38" alt="下载 macOS Apple Silicon 便携版"></a>
+  <a href="#一起维护-baton"><img src="docs/assets/join.png" height="38" alt="参与维护"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Rosynb666/Baton/releases/tag/v0.4.1">v0.4.1 发布说明</a> &nbsp;·&nbsp;
+  <a href="#下载与启动">启动指南</a> &nbsp;·&nbsp;
+  <a href="#试跑产品策划示例">免密钥试跑</a> &nbsp;·&nbsp;
   <a href="https://github.com/Rosynb666/Baton/issues">反馈问题</a>
 </p>
 
-![Baton 工作台里的产品策划示例。竞品拆解与 PRD 并行，汇合到交互原型，再由评审节点打回修订。](docs/assets/workflow.jpg)
+[![Baton 工作台，内置产品策划示例的五个节点均已通过](docs/assets/workflow.jpg)](docs/assets/workflow.jpg)
 
-上图是内置示例的一次模拟运行。输入一个产品构想后，竞品分析和需求文档同时起草，原型节点拿到两份结果后再设计交互。评审打回时，只重做原型和评审，前两份结果可以沿用。
+<p align="center">
+  <sub>产品策划示例 · 模拟运行</sub><br>
+  竞品分析与需求文档并行起草，汇总后生成交互原型。评审打回时，从原型这一步接着跑。
+</p>
+
+> **正在招募共同维护者**　欢迎参与画布交互、Rust 引擎、模型接入和跨平台测试。<br>
+> [查看参与方向和群二维码](#一起维护-baton)　·　项目维护 QQ 群 **375274432**
 
 ## 下载与启动
 
@@ -44,7 +59,7 @@ Windows 版未使用 Authenticode 签名，macOS 版使用临时签名，未经 
 
 ## 一起维护 Baton
 
-**正在寻找愿意长期共同维护 Baton 的开发者。** 可以先挑一个自己常用的功能，在 [Issues](https://github.com/Rosynb666/Baton/issues) 留下复现步骤或改动思路，也可以直接提交带测试的 PR。欢迎从这些方向开始。
+我们正在寻找愿意长期共同维护 Baton 的开发者。可以先挑一个自己常用的功能，在 [Issues](https://github.com/Rosynb666/Baton/issues) 留下复现步骤或改动思路，也可以直接提交带测试的 PR。
 
 | 方向 | 可以先做什么 |
 | --- | --- |
@@ -67,7 +82,8 @@ Windows 版未使用 Authenticode 签名，macOS 版使用临时签名，未经 
 
 准备 Rust 1.89 或更新版本、Node.js 22 或 24、npm 和系统编译工具。完整测试还需要 Python 3.9 或更高版本。首次构建需要下载依赖。
 
-**macOS / Linux**
+<details>
+<summary><strong>macOS / Linux</strong></summary>
 
 ```sh
 git clone https://github.com/Rosynb666/Baton.git
@@ -77,7 +93,10 @@ cargo build --release --locked --bin baton
 ./target/release/baton serve --port 3840
 ```
 
-**Windows 10 / 11 x64**
+</details>
+
+<details>
+<summary><strong>Windows 10 / 11 x64</strong></summary>
 
 安装 Rust MSVC 工具链和 Visual Studio Build Tools 的“使用 C++ 的桌面开发”组件。以下 PowerShell 命令会运行测试、编译、检查解压后的程序并启动工作台。
 
@@ -88,7 +107,12 @@ cd Baton
 .\start.ps1
 ```
 
-## 用本机 Agent 复现工作流
+</details>
+
+## 进阶用法
+
+<details>
+<summary><strong>用本机 Agent 复现工作流</strong></summary>
 
 打开工作台的 **Agent 复现** 或 **接入源**。选择“仅生成复现包”会写出 Runbook、Manifest、提示词和独立工作流快照，不会启动外部工具。使用桌面接入源的专家节点会等待用户粘贴回复。自动审稿和模型对比需要直接返回产物的接入源。命令行参数可用引号保留路径中的空格。
 
@@ -98,7 +122,10 @@ CLI 的模型记录区分已请求的模型与工具自行选择的模型。默�
 - **DeepSeek Harness**：桌面端专属模式（无终端 CLI），自动探测桌面端程序，生成 Runbook + Manifest + `PROMPT.txt`，复制启动提示词到系统剪贴板并拉起桌面端与复现包目录，切入窗口按 `Cmd/Ctrl + V` 即可复现。
 - **自定义 CLI / 自定义桌面端**：支持任意第三方 CLI 命令模板或本机 `.app` / `.exe` / `.lnk` 应用。
 
-## 编辑与运行
+</details>
+
+<details>
+<summary><strong>画布编辑、提示词、运行历史与快捷键</strong></summary>
 
 - **编排**　从节点库选择或拖入 11 类节点。双击空白处可指定位置。在普通连线上点击加号可插入节点。审稿回线与子流边界不支持直接插入。显式引用旧节点的模板需要自行核对。
 - **提示词**　在用户模板中输入 `{{` 查看上游变量。`{{ input }}` 取直接上游的合并内容，`{{ step_id.output }}` 取指定上游节点的输出。可放大编辑、保存和对照最近 12 个提示词快照。编辑器中的 Token 数按字符长度估算。
@@ -118,6 +145,8 @@ CLI 的模型记录区分已请求的模型与工具自行选择的模型。默�
 
 窄窗口下，部分工具收在右上角的“更多操作”中。
 
+</details>
+
 ## 数据和执行环境
 
 - 默认数据目录为 `data/`，数据库为 `data/baton.db`。可通过 `BATON_DB_PATH` 或 `--db` 指定数据库。换版本时先停止旧服务，备份完整的 `data/`，再将副本放到新目录。不要让两个进程同时使用同一份数据。
@@ -128,3 +157,9 @@ CLI 的模型记录区分已请求的模型与工具自行选择的模型。默�
 ## 许可与第三方声明
 
 Baton 尚未选定项目许可证。第三方组件的许可仅适用于对应依赖。详见 [前端依赖](web/THIRD_PARTY_NOTICES.txt)、[Rust 依赖](THIRD_PARTY_RUST.txt)和[补充署名](NOTICE.txt)。
+
+<p align="center">
+  <a href="https://github.com/Rosynb666/Baton/releases/latest">获取最新版</a> &nbsp;·&nbsp;
+  <a href="https://github.com/Rosynb666/Baton/issues">提交反馈</a> &nbsp;·&nbsp;
+  <a href="https://github.com/Rosynb666">维护者 Rosy</a>
+</p>
