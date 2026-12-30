@@ -13,16 +13,16 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Rosynb666/Baton/releases/download/v0.4.1/baton-v0.4.1-windows-x86_64-release.zip"><img src="docs/assets/windows.png" height="38" alt="下载 Windows x64 便携版"></a>
-  <a href="https://github.com/Rosynb666/Baton/releases/download/v0.4.1/baton-v0.4.1-macos-arm64-release.zip"><img src="docs/assets/macos.png" height="38" alt="下载 macOS Apple Silicon 便携版"></a>
-  <a href="#一起维护-baton"><img src="docs/assets/join.png" height="38" alt="参与维护"></a>
+  <a href="https://github.com/Rosynb666/Baton/releases/download/v0.4.1/baton-v0.4.1-windows-x86_64-release.zip"><img src="docs/assets/windows.png" height="34" alt="下载 Windows x64 便携版"></a>
+  <a href="https://github.com/Rosynb666/Baton/releases/download/v0.4.1/baton-v0.4.1-macos-arm64-release.zip"><img src="docs/assets/macos.png" height="34" alt="下载 macOS Apple Silicon 便携版"></a>
+  <a href="#一起维护-baton"><img src="docs/assets/join.png" height="34" alt="参与维护"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Rosynb666/Baton/releases/tag/v0.4.1">v0.4.1 发布说明</a> &nbsp;·&nbsp;
-  <a href="#下载与启动">启动指南</a> &nbsp;·&nbsp;
+  <a href="https://github.com/Rosynb666/Baton/releases/tag/v0.4.1">v0.4.1</a> &nbsp;·&nbsp;
+  <a href="#下载与启动">启动</a> &nbsp;·&nbsp;
   <a href="#试跑产品策划示例">免密钥试跑</a> &nbsp;·&nbsp;
-  <a href="https://github.com/Rosynb666/Baton/issues">反馈问题</a>
+  <a href="https://github.com/Rosynb666/Baton/issues">反馈</a>
 </p>
 
 [![Baton 工作台，内置产品策划示例的五个节点均已通过](docs/assets/workflow.jpg)](docs/assets/workflow.jpg)
@@ -69,8 +69,8 @@ Windows 版未使用 Authenticode 签名，macOS 版使用临时签名，未经 
 | 跨平台测试与文档 | 在新环境验证启动脚本，或分享一份移除个人数据的工作流示例 |
 
 <p align="center">
-  <strong>项目维护 QQ 群 · 375274432</strong><br>
-  用 QQ 扫码或搜索群号，进群说说你想维护的部分。<br><br>
+  <a href="https://qm.qq.com/q/GjtuJ21ZKK"><strong>加入项目维护 QQ 群 · 375274432</strong></a><br>
+  点击上方链接、用 QQ 扫码或搜索群号。<br><br>
   <a href="docs/assets/qq-group.jpg"><img src="docs/assets/qq-group.jpg" width="224" alt="Baton 项目维护 QQ 群二维码，群号 375274432"></a>
 </p>
 
