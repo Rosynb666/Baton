@@ -108,7 +108,7 @@ jobs:
           STAGE="$(mktemp -d)"
           mkdir -p dist "$STAGE/$PKG/bin" "$STAGE/$PKG/web" "$STAGE/$PKG/qa"
           cp bin/baton bin/typescript.cjs bin/TypeScript-LICENSE.txt bin/TypeScript-NOTICES.txt "$STAGE/$PKG/bin/"
-          cp start.sh README.md CHANGELOG.md CONTRIBUTING.md THIRD_PARTY_RUST.txt "$STAGE/$PKG/"
+          cp start.sh README.md CHANGELOG.md CONTRIBUTING.md LICENSE NOTICE.txt THIRD_PARTY_RUST.txt "$STAGE/$PKG/"
           cp web/THIRD_PARTY_NOTICES.txt "$STAGE/$PKG/web/"
           cp qa/smoke.py qa/README.md "$STAGE/$PKG/qa/"
           tar -czf "dist/$PKG.tar.gz" -C "$STAGE" "$PKG"

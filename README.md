@@ -22,7 +22,8 @@
   <a href="https://github.com/Rosynb666/Baton/releases/tag/v0.4.1">v0.4.1</a> &nbsp;·&nbsp;
   <a href="#下载与启动">启动</a> &nbsp;·&nbsp;
   <a href="#试跑产品策划示例">免密钥试跑</a> &nbsp;·&nbsp;
-  <a href="https://github.com/Rosynb666/Baton/issues">反馈</a>
+  <a href="https://github.com/Rosynb666/Baton/issues">反馈</a> &nbsp;·&nbsp;
+  <a href="LICENSE">MIT</a>
 </p>
 
 [![Baton 工作台，内置产品策划示例的五个节点均已通过](docs/assets/workflow.jpg)](docs/assets/workflow.jpg)
@@ -156,7 +157,9 @@ CLI 的模型记录区分已请求的模型与工具自行选择的模型。默�
 
 ## 许可与第三方声明
 
-Baton 尚未选定项目许可证。第三方组件的许可仅适用于对应依赖。详见 [前端依赖](web/THIRD_PARTY_NOTICES.txt)、[Rust 依赖](THIRD_PARTY_RUST.txt)和[补充署名](NOTICE.txt)。
+Baton 采用 [MIT 许可证](LICENSE)，允许使用、修改、分发和商用。分发本软件的副本或实质性部分时，请保留版权声明和许可声明。
+
+第三方组件遵循各自的许可证。详见 [前端依赖](web/THIRD_PARTY_NOTICES.txt)、[Rust 依赖](THIRD_PARTY_RUST.txt)和[补充署名](NOTICE.txt)。
 
 <p align="center">
   <a href="https://github.com/Rosynb666/Baton/releases/latest">获取最新版</a> &nbsp;·&nbsp;

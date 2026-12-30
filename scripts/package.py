@@ -21,9 +21,7 @@ def main():
              'README.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'THIRD_PARTY_RUST.txt',
              'web/THIRD_PARTY_NOTICES.txt', 'qa/README.md', 'qa/smoke.py'}
     files.update(['start.bat', 'start.ps1'] if windows else ['start.sh'])
-    for name in ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'NOTICE', 'NOTICE.txt']:
-        if (ROOT/name).is_file():
-            files.add(name)
+    files.update(['LICENSE', 'NOTICE.txt'])
     binary = (ROOT/exe).read_bytes()
     if windows:
         pos = int.from_bytes(binary[60:64], 'little')

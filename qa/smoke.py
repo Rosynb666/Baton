@@ -116,7 +116,7 @@ def main():
         assert os.access(EXE, os.X_OK) and os.access(ROOT / 'start.sh', os.X_OK)
     if not (ROOT / 'Cargo.toml').exists():
         for path in ('bin/typescript.cjs', 'bin/TypeScript-LICENSE.txt', 'bin/TypeScript-NOTICES.txt',
-                     'THIRD_PARTY_RUST.txt', 'web/THIRD_PARTY_NOTICES.txt'):
+                     'LICENSE', 'NOTICE.txt', 'THIRD_PARTY_RUST.txt', 'web/THIRD_PARTY_NOTICES.txt'):
             assert (ROOT / path).is_file() and (ROOT / path).stat().st_size, f'Missing {path}'
     with tempfile.TemporaryDirectory(prefix='baton verify ') as folder:
         db = Path(folder) / 'test.db'

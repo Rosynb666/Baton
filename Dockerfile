@@ -17,6 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-cert
 WORKDIR /app
 # Single self-contained binary with embedded Canvas Studio frontend!
 COPY --from=rust-builder /app/target/release/baton /usr/local/bin/baton
+COPY LICENSE NOTICE.txt THIRD_PARTY_RUST.txt web/THIRD_PARTY_NOTICES.txt /usr/local/share/doc/baton/
 COPY --from=web-builder /usr/local/bin/node /usr/local/bin/node
 COPY --from=web-builder /app/web/node_modules/typescript/lib/typescript.js /usr/local/bin/typescript.cjs
 COPY --from=web-builder /app/web/node_modules/typescript/LICENSE.txt /app/web/node_modules/typescript/ThirdPartyNoticeText.txt /usr/local/share/doc/typescript/

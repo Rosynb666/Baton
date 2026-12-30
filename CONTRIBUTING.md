@@ -62,4 +62,6 @@ RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$HOME/.cargo=/ca
 
 发布前检查最终文件和压缩包，不要只检查 Git 工作区。请在空目录解压发布包，运行 `python3 qa/smoke.py`，再启动服务确认页面版本。使用 macOS 预编译包时，脚本会优先验证 `bin/baton`。自行构建的版本位于 `target/release/baton`。
 
+Baton 采用 [MIT 许可证](LICENSE)。打包时保留 `LICENSE` 和 `NOTICE.txt`，并附上相关第三方声明。
+
 制作源码包时排除 `bin/`、`data/`、`target/`、`web/node_modules/`、`web/dist/`、`qa/logs/` 与本地环境配置，保留两份锁文件和测试。分发编译产物时另行核对实际包含的依赖、版权与许可文本。

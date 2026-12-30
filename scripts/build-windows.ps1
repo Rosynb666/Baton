@@ -120,7 +120,7 @@ try {
             }
             foreach ($File in @(
                 "bin\baton.exe", "bin\typescript.cjs", "bin\TypeScript-LICENSE.txt", "bin\TypeScript-NOTICES.txt",
-                "start.bat", "start.ps1", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "THIRD_PARTY_RUST.txt",
+                "start.bat", "start.ps1", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "NOTICE.txt", "THIRD_PARTY_RUST.txt",
                 "web\THIRD_PARTY_NOTICES.txt", "qa\smoke.py", "qa\README.md"
             )) {
                 Copy-Item -LiteralPath (Join-Path $RootDir $File) -Destination (Join-Path $StageDir $File)
