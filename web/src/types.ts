@@ -466,3 +466,14 @@ export interface ExportRunBundleResponse {
   markdown_report: string;
   extracted_files: ExtractedCodeFile[];
 }
+
+export interface ExportSanitizationReport {
+  redacted_secrets: number;
+  normalized_paths: number;
+  findings: string[];
+}
+
+export interface SafeExportWorkflowResponse {
+  workflow: WorkflowGraph;
+  report: ExportSanitizationReport;
+}

@@ -2,7 +2,7 @@ mod extras;
 mod storage;
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{header, HeaderValue, StatusCode, Uri},
     middleware::{self, Next},
     response::{
@@ -25,8 +25,9 @@ use baton_engine::launcher::launch_or_export_agent;
 use baton_prompt::render_node_prompt;
 use baton_schema::{
     ApplyProfileRequest, ApplyProfileResponse, Artifact, HitlResumeRequest, LaunchAgentRequest,
-    ModelRoutingProfile, PromptPreset, PromptPreviewRequest, PromptPreviewResponse, ProviderConfig,
-    NodeRunStatus, RunEvent, RunStatus, StartRunRequest, UsageStats, WorkflowGraph, WorkflowRun,
+    ModelRoutingProfile, NodeRunStatus, PromptPreset, PromptPreviewRequest, PromptPreviewResponse,
+    ProviderConfig, RunEvent, RunStatus, SafeExportWorkflowResponse, StartRunRequest, UsageStats,
+    WorkflowGraph, WorkflowRun,
 };
 use chrono::Utc;
 use clap::{Parser, Subcommand};
@@ -72,8 +73,8 @@ enum Commands {
         /// Port to bind
         #[arg(short, long, env = "PORT", default_value_t = 3840)]
         port: u16,
-        /// Bind host IP
-        #[arg(long, default_value = "127.0.0.1")]
+        /// Bind host IP (env: BATON_HOST)
+        #[arg(long, env = "BATON_HOST", default_value = "127.0.0.1")]
         host: String,
         /// Optional external web dist directory (overrides embedded UI for live frontend dev)
         #[arg(long, env = "BATON_WEB_DIST")]
@@ -95,13 +96,19 @@ enum Commands {
     },
     /// List stored workflows and routing profiles
     List,
-    /// Export a stored workflow as portable JSON
+    /// Export a stored workflow as portable JSON (sanitizes secrets & local paths by default)
     Export {
         /// Workflow ID
         workflow_id: String,
         /// Output file path (prints to stdout if omitted)
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// Workspace root to normalize into ${WORKSPACE}
+        #[arg(long)]
+        workspace: Option<PathBuf>,
+        /// Skip secret redaction and path normalization
+        #[arg(long)]
+        raw: bool,
     },
 }
 
@@ -182,7 +189,9 @@ async fn main() -> anyhow::Result<()> {
             .ok()
             .and_then(|s| s.parse().ok())
             .unwrap_or(3840),
-        host: "127.0.0.1".into(),
+        host: std::env::var("BATON_HOST")
+            .or_else(|_| std::env::var("HOST"))
+            .unwrap_or_else(|_| "127.0.0.1".into()),
         web_dist: std::env::var("BATON_WEB_DIST").ok().map(PathBuf::from),
         open_browser: false,
     });
@@ -205,7 +214,9 @@ async fn main() -> anyhow::Result<()> {
         Commands::Export {
             workflow_id,
             output,
-        } => cmd_export(&store, &workflow_id, output),
+            workspace,
+            raw,
+        } => cmd_export(&store, &workflow_id, output, workspace.as_deref(), raw),
         Commands::Run {
             target,
             profile,
@@ -230,14 +241,28 @@ fn cmd_export(
     store: &SqliteStore,
     workflow_id: &str,
     output: Option<PathBuf>,
+    workspace: Option<&std::path::Path>,
+    raw: bool,
 ) -> anyhow::Result<()> {
     let wf = store
         .get_workflow(workflow_id)?
         .ok_or_else(|| anyhow::anyhow!("Workflow '{workflow_id}' not found"))?;
-    let json_text = serde_json::to_string_pretty(&wf)?;
+    let (exported, report) = if raw {
+        (wf, Default::default())
+    } else {
+        let hint = workspace.map(|p| p.to_string_lossy().to_string());
+        baton_providers::secrets::sanitize_workflow_for_export(&wf, hint.as_deref())
+    };
+    let json_text = serde_json::to_string_pretty(&exported)?;
     if let Some(path) = output {
         std::fs::write(&path, json_text)?;
         println!("Exported '{workflow_id}' to {}", path.display());
+        if !raw && (report.redacted_secrets > 0 || report.normalized_paths > 0) {
+            eprintln!(
+                "[Baton Safe Export] 已脱敏 {} 处敏感凭证，已规范化 {} 处本机路径为 ${{WORKSPACE}}",
+                report.redacted_secrets, report.normalized_paths
+            );
+        }
     } else {
         println!("{json_text}");
     }
@@ -362,6 +387,11 @@ fn lock_execution_db(path: &std::path::Path) -> anyhow::Result<std::fs::File> {
 
 fn open_workbench(addr: SocketAddr) {
     let url = format!("http://{addr}");
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        eprintln!("[Baton] 无头/远程环境已就绪，请在浏览器访问: {url}");
+        return;
+    }
     #[cfg(target_os = "windows")]
     let mut opener = {
         let mut cmd = tokio::process::Command::new("cmd.exe");
@@ -374,9 +404,13 @@ fn open_workbench(addr: SocketAddr) {
         cmd.arg(&url);
         cmd
     };
+    opener
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
     tokio::spawn(async move {
         if !opener.status().await.is_ok_and(|s| s.success()) {
-            tracing::warn!("浏览器未能自动打开，请手动访问 {url}");
+            eprintln!("[Baton] 浏览器未能自动打开，请手动访问: {url}");
         }
     });
 }
@@ -432,6 +466,7 @@ async fn run_server(
             "/workflows/{id}",
             get(get_workflow).put(update_workflow).delete(delete_workflow),
         )
+        .route("/workflows/{id}/export", get(export_workflow_safe))
         .route("/workflows/{id}/apply-profile", post(apply_profile_to_workflow))
         .route("/workflows/{id}/launch-agent", post(launch_agent_for_workflow))
         .route("/workflows/{id}/runs", get(list_workflow_runs).post(start_run))
@@ -522,6 +557,12 @@ fn mask_api_key(key: &str) -> String {
     if trimmed.is_empty() {
         return String::new();
     }
+    if baton_providers::secrets::is_pure_env_placeholder(trimmed) {
+        return trimmed.to_string();
+    }
+    if baton_providers::secrets::is_keychain_ref(trimmed) {
+        return "•••• (系统钥匙串)".into();
+    }
     let chars: Vec<char> = trimmed.chars().collect();
     if chars.len() <= 8 {
         return "••••••".into();
@@ -569,6 +610,12 @@ async fn upsert_provider(
                 provider.api_key = existing.api_key.clone();
             }
         }
+    } else if provider.api_key.trim().is_empty() {
+        baton_providers::secrets::delete_provider_secret(&provider.id);
+    } else {
+        let (stored_value, _in_keychain) =
+            baton_providers::secrets::store_provider_secret(&provider.id, &provider.api_key);
+        provider.api_key = stored_value;
     }
     match state.store.upsert_provider(&provider) {
         Ok(()) => (StatusCode::OK, Json(mask_provider(provider))).into_response(),
@@ -580,6 +627,7 @@ async fn delete_provider(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> impl IntoResponse {
+    baton_providers::secrets::delete_provider_secret(&id);
     match state.store.delete_provider(&id) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => error_resp(StatusCode::INTERNAL_SERVER_ERROR, e),
@@ -748,6 +796,42 @@ async fn delete_workflow(
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => error_resp(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
+}
+
+#[derive(serde::Deserialize, Default)]
+struct ExportWorkflowQuery {
+    #[serde(default)]
+    workspace: Option<String>,
+    #[serde(default)]
+    raw: Option<bool>,
+}
+
+async fn export_workflow_safe(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(query): Query<ExportWorkflowQuery>,
+) -> impl IntoResponse {
+    let wf = match state.store.get_workflow(&id) {
+        Ok(Some(w)) => w,
+        Ok(None) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": "Workflow not found" })),
+            )
+                .into_response()
+        }
+        Err(e) => return error_resp(StatusCode::INTERNAL_SERVER_ERROR, e),
+    };
+    let (workflow, report) = if query.raw.unwrap_or(false) {
+        (wf, Default::default())
+    } else {
+        baton_providers::secrets::sanitize_workflow_for_export(&wf, query.workspace.as_deref())
+    };
+    (
+        StatusCode::OK,
+        Json(SafeExportWorkflowResponse { workflow, report }),
+    )
+        .into_response()
 }
 
 async fn apply_profile_to_workflow(
@@ -1141,6 +1225,8 @@ mod tests {
         assert_eq!(mask_api_key(""), "");
         assert_eq!(mask_api_key("short"), "••••••");
         assert_eq!(mask_api_key("sk-ant-1234567890abcd"), "sk-a••••abcd");
+        assert_eq!(mask_api_key("${OPENAI_API_KEY}"), "${OPENAI_API_KEY}");
+        assert_eq!(mask_api_key("keychain://baton/relay-openai"), "•••• (系统钥匙串)");
     }
 
     #[test]

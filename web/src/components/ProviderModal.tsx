@@ -335,15 +335,22 @@ export const ProviderModal: React.FC<ProviderModalProps> = ({
                         />
                       </div>
                       <div className="field">
-                        <label htmlFor="provider-field-5">API 密钥（保留掩码则不修改）</label>
+                        <label htmlFor="provider-field-5">API 密钥（支持 ${'{ENV_VAR}'}，优先存入系统钥匙串）</label>
                         <input
                           id="provider-field-5"
                           className="text-input"
-                          type="password"
-                          placeholder="输入 API 密钥"
+                          type={
+                            p.api_key.trim().startsWith('${') || p.api_key.includes('系统钥匙串')
+                              ? 'text'
+                              : 'password'
+                          }
+                          placeholder="输入密钥或 ${OPENAI_API_KEY}"
                           value={p.api_key}
                           onChange={(e) => updateDraft(idx, { api_key: e.target.value })}
                         />
+                        <span className="count-meta">
+                          支持环境变量占位符如 {'${OPENAI_API_KEY}'}；明文密钥优先写入系统钥匙串，不落盘到工作流与快照。
+                        </span>
                       </div>
                     </div>
                   )
