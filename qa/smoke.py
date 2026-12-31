@@ -1,6 +1,7 @@
 """Exercise the packaged Baton CLI and embedded web app using only temporary databases."""
 from contextlib import closing
 from datetime import datetime, timezone
+from hashlib import sha256
 from http.client import HTTPConnection
 import json
 import os
@@ -8,6 +9,7 @@ from pathlib import Path
 import re
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -22,8 +24,9 @@ ENV['PYTHONUTF8'] = '1'
 ENV['PYTHONIOENCODING'] = 'utf-8'
 ENV['RUST_LOG'] = 'info'
 ENV['BATON_NO_BROWSER'] = '1'
+ENV['BATON_DISABLE_KEYCHAIN'] = '1'
 for name in ('OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'BATON_DB_PATH',
-             'BATON_WEB_DIST', 'PORT', 'NODE_PATH'):
+             'BATON_WEB_DIST', 'BATON_HOST', 'HOST', 'PORT', 'NODE_PATH'):
     ENV.pop(name, None)
 
 
@@ -58,6 +61,20 @@ def get(port, path, types):
 def check_web(port):
     health = json.loads(get(port, '/api/health', {'application/json'}))
     assert health['status'] == 'ok' and health['service'] == 'baton', health
+    path = '/api/workflows/wf-research-flagship'
+    saved = json.loads(get(port, path, {'application/json'}))
+    draft = dict(saved, name='unsaved draft', description='api_key=mockexample1234567890')
+    with closing(HTTPConnection('127.0.0.1', port, timeout=10)) as client:
+        client.request('POST', path + '/export', json.dumps(draft), {'Content-Type': 'application/json'})
+        response = client.getresponse()
+        assert response.status == 200, response.status
+        result = json.loads(response.read())
+        assert result['workflow']['name'] == 'unsaved draft'
+        assert result['workflow']['description'] == 'api_key=${API_KEY}'
+        assert result['report']['redacted_secrets'] >= 1
+    assert json.loads(get(port, path, {'application/json'})) == saved
+    assert json.loads(get(port, path + '/export', {'application/json'}))['workflow']['name'] == saved['name']
+    print('draft and saved workflow exports OK')
     html = get(port, '/', {'text/html'})
     assert b'id="root"' in html and b'Baton' in html, 'unexpected index.html'
     files = {'index.html': html}
@@ -84,14 +101,28 @@ def check_web(port):
 def smoke_web(folder):
     # Let the OS choose a free port. Only read the URL after Baton has bound it.
     log = folder / 'server.log'
-    command = [str(EXE), '--db', str(folder / 'web.db'), 'serve', '--port', '0']
+    db = folder / 'web.db'
+    env = dict(ENV, BATON_DB_PATH=str(db), PORT='0')
+    if IS_WINDOWS:
+        command = [str(EXE), 'serve']
+    else:
+        # Exercise the actual launcher with no arguments, including macOS Bash 3.2.
+        command = [str(ROOT / 'start.sh')]
+        if sys.platform == 'darwin':
+            command.insert(0, '/bin/bash')
+        # Explicit flags must override defaults without being passed to clap twice.
+        probe = env.copy()
+        probe.pop('BATON_NO_BROWSER')
+        subprocess.run([*command, '-p0', '--host=127.0.0.1', '--open-browser', '--help'],
+                       cwd=folder, env=probe, stdout=subprocess.DEVNULL, check=True, timeout=10)
     with log.open('wb') as output:
-        proc = subprocess.Popen(command, cwd=folder, env=ENV, stdout=output, stderr=subprocess.STDOUT)
+        proc = subprocess.Popen(command, cwd=folder, env=env, stdout=output, stderr=subprocess.STDOUT)
         try:
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline and proc.poll() is None:
                 match = re.search(rb'Baton server listening on http://127\.0\.0\.1:([0-9]+)', log.read_bytes())
                 if match and int(match[1]):
+                    assert db.is_file(), 'launcher ignored BATON_DB_PATH'
                     check_web(int(match[1]))
                     return
                 time.sleep(0.1)
@@ -115,9 +146,13 @@ def main():
     else:
         assert os.access(EXE, os.X_OK) and os.access(ROOT / 'start.sh', os.X_OK)
     if not (ROOT / 'Cargo.toml').exists():
+        checksums = (ROOT / 'SHA256SUMS.txt').read_text(encoding='utf-8').splitlines()
         for path in ('bin/typescript.cjs', 'bin/TypeScript-LICENSE.txt', 'bin/TypeScript-NOTICES.txt',
-                     'LICENSE', 'NOTICE.txt', 'THIRD_PARTY_RUST.txt', 'web/THIRD_PARTY_NOTICES.txt'):
+                     'LICENSE', 'NOTICE.txt', 'THIRD_PARTY_RUST.txt', 'web/THIRD_PARTY_NOTICES.txt',
+                     'README.md', 'README_EN.md', f'bin/{BIN_NAME}'):
             assert (ROOT / path).is_file() and (ROOT / path).stat().st_size, f'Missing {path}'
+            digest = sha256((ROOT / path).read_bytes()).hexdigest()
+            assert f'{digest}  {path}' in checksums, f'Incorrect or missing checksum for {path}'
     with tempfile.TemporaryDirectory(prefix='baton verify ') as folder:
         db = Path(folder) / 'test.db'
         version = invoke(db, '--version').strip()
@@ -126,6 +161,8 @@ def main():
         assert '--open-browser' in invoke(db, 'serve', '--help'), 'launcher flag unavailable'
         smoke_web(Path(folder))
         invoke(db, 'list')
+        exported = json.loads(invoke(db, 'export', 'wf-research-flagship'))
+        assert exported['id'] == 'wf-research-flagship'
         with closing(sqlite3.connect(db)) as con:
             workflows = [row[0] for row in con.execute("SELECT id FROM workflows ORDER BY id")]
         assert len(workflows) == 7

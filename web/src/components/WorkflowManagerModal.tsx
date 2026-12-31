@@ -50,24 +50,20 @@ export const WorkflowManagerModal: React.FC<WorkflowManagerModalProps> = ({
   };
 
   const handleExport = async () => {
-    if (busy) return;
+    if (busy || !name.trim() || !validBudget) return;
     setBusy(true);
     setErr(null);
     setExportNotice(null);
     try {
-      let exportedGraph = workflow;
-      let notice = '已通过安全导出校验，未检测到明文密钥或本机绝对路径。';
-      try {
-        const res = await api.exportWorkflow(workflow.id);
-        exportedGraph = res.workflow;
-        const { redacted_secrets, normalized_paths } = res.report;
-        if (redacted_secrets > 0 || normalized_paths > 0) {
-          notice = `安全导出完成：已自动脱敏 ${redacted_secrets} 处敏感凭证，并将 ${normalized_paths} 处本机路径规范化为 \${WORKSPACE}。`;
-        }
-      } catch {
-        // Fallback when exporting an unsaved workflow draft directly from canvas.
-        notice = '已导出当前画布 JSON（建议先保存以启用服务端凭证脱敏扫描）。';
-      }
+      // Export current edits without overwriting the saved workflow.
+      const { workflow: exportedGraph, report } = await api.exportWorkflowDraft({
+        ...workflow,
+        name: name.trim(),
+        description,
+        max_budget_usd: Number(budget),
+      });
+      const { redacted_secrets, normalized_paths } = report;
+      const notice = `导出完成，已脱敏 ${redacted_secrets} 处凭证，规范化 ${normalized_paths} 处本机路径。分享前请复查文件内容。`;
       const blob = new Blob([JSON.stringify(exportedGraph, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -77,7 +73,7 @@ export const WorkflowManagerModal: React.FC<WorkflowManagerModalProps> = ({
       URL.revokeObjectURL(url);
       setExportNotice(notice);
     } catch (e) {
-      setErr((e as Error).message);
+      setErr(`安全导出失败，未下载文件。${(e as Error).message}`);
     } finally {
       setBusy(false);
     }
@@ -129,7 +125,7 @@ export const WorkflowManagerModal: React.FC<WorkflowManagerModalProps> = ({
                 <Upload size={16} strokeWidth={1.5} />
                 导入 JSON
               </button>
-              <button className="btn" disabled={busy} onClick={() => void handleExport()}>
+              <button className="btn" disabled={busy || !name.trim() || !validBudget} onClick={() => void handleExport()}>
                 <Download size={16} strokeWidth={1.5} />
                 安全导出 JSON
               </button>

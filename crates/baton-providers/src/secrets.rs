@@ -103,9 +103,9 @@ pub fn resolve_secret_value(raw: &str) -> Result<String> {
     }
     if contains_env_placeholder(trimmed) {
         let (resolved, missing) = resolve_env_inner(trimmed, true);
-        if resolved.trim().is_empty() && !missing.is_empty() {
+        if !missing.is_empty() {
             return Err(anyhow!(
-                "环境变量 {} 未设置，无法解析 API 密钥占位符 `{trimmed}`。",
+                "环境变量 {} 未设置，无法解析 API 密钥占位符。",
                 missing.join(", ")
             ));
         }
@@ -234,7 +234,10 @@ pub fn keychain_set(account: &str, secret: &str) -> Result<()> {
     {
         let target = format!("{KEYCHAIN_SERVICE}:{account}");
         let script = r#"
-param([string]$Target, [string]$User)
+$ErrorActionPreference = 'Stop'
+$Target = $env:BATON_CRED_TARGET
+$User = $env:BATON_CRED_ACCOUNT
+[Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
 $Secret = [Console]::In.ReadToEnd()
 Add-Type -TypeDefinition @"
 using System;
@@ -286,11 +289,9 @@ if (-not [BatonCred]::Write($Target, $User, $Secret)) { exit 1 }
                 "-NonInteractive",
                 "-Command",
                 script,
-                "-Target",
-                &target,
-                "-User",
-                account,
             ])
+            .env("BATON_CRED_TARGET", &target)
+            .env("BATON_CRED_ACCOUNT", account)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -372,7 +373,8 @@ pub fn keychain_get(account: &str) -> Result<String> {
     {
         let target = format!("{KEYCHAIN_SERVICE}:{account}");
         let script = r#"
-param([string]$Target)
+$ErrorActionPreference = 'Stop'
+$Target = $env:BATON_CRED_TARGET
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
@@ -413,6 +415,7 @@ public static class BatonCredRead {
 "@
 $val = [BatonCredRead]::Read($Target)
 if ($null -eq $val) { exit 1 }
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 [Console]::Out.Write($val)
 "#;
         let output = Command::new("powershell")
@@ -421,9 +424,8 @@ if ($null -eq $val) { exit 1 }
                 "-NonInteractive",
                 "-Command",
                 script,
-                "-Target",
-                &target,
             ])
+            .env("BATON_CRED_TARGET", &target)
             .stdin(Stdio::null())
             .output()
             .context("failed to invoke Windows Credential Manager")?;
@@ -477,7 +479,8 @@ pub fn keychain_delete(account: &str) -> Result<()> {
     {
         let target = format!("{KEYCHAIN_SERVICE}:{account}");
         let script = r#"
-param([string]$Target)
+$ErrorActionPreference = 'Stop'
+$Target = $env:BATON_CRED_TARGET
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
@@ -494,9 +497,8 @@ public static class BatonCredDel {
                 "-NonInteractive",
                 "-Command",
                 script,
-                "-Target",
-                &target,
             ])
+            .env("BATON_CRED_TARGET", &target)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -597,9 +599,18 @@ fn sanitize_graph_recursive(
     report: &mut ExportSanitizationReport,
     seen: &mut HashSet<String>,
 ) {
+    sanitize_field(&mut wf.name, "workflow.name", roots, report, seen);
     sanitize_field(&mut wf.description, "workflow.description", roots, report, seen);
     for node in &mut wf.nodes {
         let nid = node.id.clone();
+        sanitize_field(&mut node.label, &format!("{nid}.label"), roots, report, seen);
+        if let Some(schema) = node.config.output_schema.as_mut() {
+            sanitize_field(schema, &format!("{nid}.output_schema"), roots, report, seen);
+        }
+        for route in &mut node.config.routes {
+            sanitize_field(&mut route.label, &format!("{nid}.route_label"), roots, report, seen);
+            sanitize_field(&mut route.keyword_pattern, &format!("{nid}.route_pattern"), roots, report, seen);
+        }
         sanitize_field(&mut node.config.input_text, &format!("{nid}.input_text"), roots, report, seen);
         sanitize_field(&mut node.config.system_prompt, &format!("{nid}.system_prompt"), roots, report, seen);
         sanitize_field(&mut node.config.user_template, &format!("{nid}.user_template"), roots, report, seen);
@@ -615,6 +626,10 @@ fn sanitize_graph_recursive(
             sanitize_field(&mut ex.output, &format!("{nid}.few_shot_examples"), roots, report, seen);
         }
         for ver in &mut node.config.prompt_versions {
+            sanitize_field(&mut ver.label, &format!("{nid}.prompt_versions"), roots, report, seen);
+            for guard in &mut ver.guardrails {
+                sanitize_field(guard, &format!("{nid}.prompt_versions"), roots, report, seen);
+            }
             sanitize_field(&mut ver.system_prompt, &format!("{nid}.prompt_versions"), roots, report, seen);
             sanitize_field(&mut ver.user_template, &format!("{nid}.prompt_versions"), roots, report, seen);
         }
@@ -640,6 +655,7 @@ fn sanitize_graph_recursive(
             sanitize_field(arg, &format!("{nid}.mcp_args"), roots, report, seen);
         }
         for att in &mut node.config.attachments {
+            sanitize_field(&mut att.name, &format!("{nid}.attachments.name"), roots, report, seen);
             sanitize_field(&mut att.content_text, &format!("{nid}.attachments"), roots, report, seen);
             if let Some(sp) = att.source_path.as_mut() {
                 sanitize_field(sp, &format!("{nid}.attachments.source_path"), roots, report, seen);
@@ -710,7 +726,7 @@ pub fn scrub_secrets_text(input: &str) -> (String, usize) {
     }
 
     // Bearer tokens (skip already-templated `${...}` values)
-    let bearer_re = Regex::new(r"(?i)(Bearer\s+)(\S{16,})").expect("valid bearer regex");
+    let bearer_re = Regex::new(r#"(?i)(Bearer\s+)([^\s"',;]{16,})"#).expect("valid bearer regex");
     text = bearer_re
         .replace_all(&text, |caps: &Captures| {
             let val = &caps[2];
@@ -725,7 +741,7 @@ pub fn scrub_secrets_text(input: &str) -> (String, usize) {
 
     // Key/token query or JSON assignments (skip already-templated `${...}` values)
     let kv_re = Regex::new(
-        r#"(?i)((?:api[_-]?key|access[_-]?token|auth[_-]?token|secret[_-]?key)\s*[:=]\s*["']?)([^\s"'&;,]{16,})(["']?)"#,
+        r#"(?i)((?:api[_-]?key|access[_-]?token|auth[_-]?token|secret[_-]?key)["']?\s*[:=]\s*["']?)([^\s"'&;,]{16,})(["']?)"#,
     )
     .expect("valid kv secret regex");
     text = kv_re
@@ -889,6 +905,20 @@ mod tests {
             .as_deref()
             .unwrap()
             .contains("supersecretvalue123456"));
+    }
+
+    #[test]
+    fn sanitizes_quoted_json_without_breaking_delimiters() {
+        let input = r#"{"api_key":"abcdefghijklmnopqrst","auth":"Bearer abcdefghijklmnopqrst","path":"ok"}"#;
+        let (redacted, hits) = scrub_secrets_text(input);
+        let parsed: serde_json::Value = serde_json::from_str(&redacted).unwrap();
+        assert_eq!(parsed["api_key"], "${API_KEY}");
+        assert_eq!(parsed["auth"], "Bearer ${API_TOKEN}");
+        assert_eq!(parsed["path"], "ok");
+        assert_eq!(hits, 2);
+        assert_eq!(scrub_secrets_text(&redacted), (redacted, 0));
+        let err = resolve_secret_value("prefix-${BATON_UNSET_VAR_XYZ_404}").unwrap_err();
+        assert!(!err.to_string().contains("prefix-"));
     }
 
     #[test]

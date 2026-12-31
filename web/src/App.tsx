@@ -755,7 +755,7 @@ export default function App() {
               ? `已附带批注放行 ${nodeId}，继续执行下游`
               : `已确认放行 ${nodeId}，继续执行下游`
             : action === 'reject_and_discard'
-              ? `已拒绝 ${nodeId} 并回滚清理沙盒工作区`
+              ? `已提交停止运行请求，节点 ${nodeId}`
               : rejectToNodeId
                 ? `已将意见定点打回 ${rejectToNodeId} 重新执行`
                 : '已将意见打回上游节点修订'
@@ -2078,6 +2078,7 @@ export default function App() {
             allNodes={activeWorkflow?.nodes ?? []}
             allWorkflows={workflows.filter((wf) => wf.id !== activeId)}
             parentRunId={activeRun?.parent_run_id}
+            reviewGraph={activeRun?.workflow_snapshot}
             key={activeId}
             providers={providers}
             presets={presets}

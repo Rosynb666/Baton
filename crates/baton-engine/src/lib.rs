@@ -343,7 +343,17 @@ impl HarnessEngine {
             .collect();
 
         let mut guard_steps: usize = 0;
-        let max_total_steps = order.len().saturating_mul(6).max(20);
+        // Each accepted revision may requeue up to one full pass over the DAG.
+        let max_passes = graph.nodes.iter().fold(1usize, |passes, node| {
+            let limit = match node.kind {
+                NodeKind::CriticGate => node.config.max_iterations.unwrap_or(2).clamp(1, 20),
+                NodeKind::CodeSandbox | NodeKind::ToolCall if has_repair_loop(&graph, node) =>
+                    node.config.max_iterations.unwrap_or(3).clamp(1, 20),
+                _ => 1,
+            };
+            passes.saturating_add((limit - 1) as usize)
+        });
+        let max_total_steps = order.len().saturating_mul(max_passes.max(6)).max(20);
 
         while !pending.is_empty() {
             if *cancel_rx.borrow() {
@@ -439,6 +449,16 @@ impl HarnessEngine {
                 }
             }
             if !regular_ready.is_empty() {
+                // Check the entire wave first. Otherwise a sibling may already have
+                // run a command before the budget pause aborts and requeues it.
+                if run.total_cost_usd >= graph.max_budget_usd {
+                    if let Some(id) = regular_ready.iter().find(|id| matches!(
+                        node_map[*id].kind, NodeKind::LlmExpert | NodeKind::ModelArena | NodeKind::Subflow
+                    )) {
+                        self.pause_for_budget(&mut run, id, graph.max_budget_usd, &pending, &event_tx)?;
+                        return Ok(run);
+                    }
+                }
                 let mut join_set: JoinSet<NodeTaskOutput> = JoinSet::new();
 
                 for node_id in regular_ready {
@@ -482,20 +502,6 @@ impl HarnessEngine {
                         .get(&node_id)
                         .and_then(|s| s.review_feedback.clone());
 
-                    if matches!(node.kind, NodeKind::LlmExpert | NodeKind::ModelArena)
-                        && run.total_cost_usd >= graph.max_budget_usd
-                    {
-                        join_set.abort_all();
-                        self.pause_for_budget(
-                            &mut run,
-                            &node_id,
-                            graph.max_budget_usd,
-                            &pending,
-                            &event_tx,
-                        )?;
-                        return Ok(run);
-                    }
-
                     let rendered = match render_node_prompt(
                         &node.config,
                         &upstream_snapshot,
@@ -524,6 +530,10 @@ impl HarnessEngine {
                     // approvals. Cache the eligible child nodes, never the whole wrapper.
                     let enable_cache = node.config.enable_cache
                         && !node.config.git_sandbox_enabled
+                        // An inherited worktree belongs to this particular run, even
+                        // when the node forwarding its metadata is just a router.
+                        && !upstream_snapshot.values().any(|art| art.structured_data.as_ref()
+                            .is_some_and(|data| data["git_sandbox"]["status"] == "pending"))
                         && !may_handoff(&node, &providers)
                         && !matches!(node.kind, NodeKind::Input | NodeKind::Subflow)
                         && !(node.kind == NodeKind::ModelArena
@@ -1139,7 +1149,10 @@ impl HarnessEngine {
                 if let Some(mut git_diff) =
                     find_upstream_pending_git_sandbox(&direct_parent_ids, &upstream_artifacts)
                 {
-                    let _ = git_worktree::capture_worktree_diff(&mut git_diff).await;
+                    if let Err(err) = git_worktree::capture_worktree_diff(&mut git_diff).await {
+                        self.mark_node_failed(&mut run, &node_id, &err.to_string(), &event_tx);
+                        return Ok(run);
+                    }
                     structured.insert("git_sandbox".into(), serde_json::to_value(&git_diff)?);
                 }
                 let structured_data = if structured.is_empty() {
@@ -1195,7 +1208,8 @@ impl HarnessEngine {
         );
         if let Some(st) = run.node_states.get_mut(node_id) {
             st.status = NodeRunStatus::WaitingHuman;
-            st.review_feedback = Some(instructions.clone());
+            // Keep any pending revision feedback intact for the resumed prompt.
+            // The checkpoint UI reads instructions from the artifact below.
             st.output = Some(Artifact {
                 node_id: node_id.to_string(),
                 content: instructions.clone(),
@@ -1309,7 +1323,9 @@ impl HarnessEngine {
 
         let mut approved_feedback: Option<String> = None;
 
-        let completion = if node.kind == NodeKind::Subflow {
+        let completion = if node.kind == NodeKind::Subflow
+            && (!is_budget_pause || previous_data.contains_key("subflow_run_id"))
+        {
             let previous = state.output.as_ref().ok_or_else(|| anyhow!("Missing subflow state"))?;
             let meta = previous.structured_data.as_ref().ok_or_else(|| anyhow!("Missing subflow metadata"))?;
             let child_id = meta["subflow_run_id"].as_str().ok_or_else(|| anyhow!("Missing nested run ID"))?;
@@ -1326,6 +1342,10 @@ impl HarnessEngine {
                 child_graph.clone(), providers.clone(), child_id, decision, tx, cancel_rx.clone()
             )).await?;
             if finished.status == RunStatus::Cancelled {
+                // The child already discarded the worktree mirrored on its parent.
+                if let Some(path) = meta["git_sandbox"]["worktree_path"].as_str() {
+                    mark_worktree_status_in_run(&mut run, path, "discarded");
+                }
                 discard_all_pending_worktrees(&mut run).await;
                 return Ok(self.mark_run_cancelled(&mut run, &event_tx));
             }
@@ -1406,14 +1426,6 @@ impl HarnessEngine {
                     })
                 }
                 HitlAction::RejectAndRevise => {
-                    if let Some(git_diff) = previous_data
-                        .get("git_sandbox")
-                        .and_then(|v| serde_json::from_value::<GitSandboxDiff>(v.clone()).ok())
-                        .filter(|d| d.status == "pending")
-                    {
-                        let _ = git_worktree::discard_worktree(&git_diff).await;
-                        mark_worktree_status_in_run(&mut run, &git_diff.worktree_path, "discarded");
-                    }
                     let target_id = resume.reject_to_node_id.or_else(|| {
                         graph.edges.iter().find(|e| !e.is_feedback && e.target == node_id
                             && run.node_states.get(&e.source).is_some_and(|s| s.output.is_some()))
@@ -1424,9 +1436,19 @@ impl HarnessEngine {
                         return Err(anyhow!("Cannot revise a node outside the upstream path"));
                     }
                     let target = run.node_states.get_mut(&target_id)
-                        .ok_or_else(|| anyhow!("Missing revision target"))?;
+                        .filter(|st| st.output.is_some())
+                        .ok_or_else(|| anyhow!("Missing or inactive revision target"))?;
                     target.review_feedback = Some(resume.feedback
                         .unwrap_or_else(|| "人工审阅要求修订此节点输出".into()));
+                    // Keep the pending diff available if the revision request is invalid.
+                    if let Some(git_diff) = previous_data
+                        .get("git_sandbox")
+                        .and_then(|v| serde_json::from_value::<GitSandboxDiff>(v.clone()).ok())
+                        .filter(|d| d.status == "pending")
+                    {
+                        git_worktree::discard_worktree(&git_diff).await?;
+                        mark_worktree_status_in_run(&mut run, &git_diff.worktree_path, "discarded");
+                    }
                     targets.extend(path);
                     None
                 }
@@ -1638,7 +1660,7 @@ impl HarnessEngine {
                     .sandbox_command
                     .as_deref()
                     .map(baton_providers::secrets::resolve_env_placeholders);
-                let mut resolved_workdir = node
+                let resolved_workdir = node
                     .config
                     .sandbox_workdir
                     .as_deref()
@@ -1646,7 +1668,8 @@ impl HarnessEngine {
 
                 let mut active_git_sandbox =
                     find_upstream_pending_git_sandbox(direct_parent_ids, upstream_artifacts);
-                if active_git_sandbox.is_none() && node.config.git_sandbox_enabled {
+                let created_here = active_git_sandbox.is_none() && node.config.git_sandbox_enabled;
+                if created_here {
                     let repo = node
                         .config
                         .git_repo_path
@@ -1668,36 +1691,31 @@ impl HarnessEngine {
                         .await?,
                     );
                 }
-                if let Some(diff) = active_git_sandbox.as_ref() {
-                    if resolved_workdir
-                        .as_deref()
-                        .is_none_or(|w| w.trim().is_empty() || w.trim() == diff.repo_path)
-                    {
-                        resolved_workdir = Some(diff.worktree_path.clone());
+                let result = async {
+                    let workdir = match active_git_sandbox.as_ref() {
+                        Some(diff) => Some(git_worktree::resolve_workdir(diff, resolved_workdir.as_deref())?),
+                        None => resolved_workdir,
+                    };
+                    let res = run_sandbox_extended(
+                        &node.config.sandbox_mode,
+                        &input_text,
+                        &node.config.code_template,
+                        resolved_cmd.as_deref(),
+                        workdir.as_deref(),
+                        node.config.timeout_secs.unwrap_or(20),
+                    ).await?;
+                    if !res.passed && !allow_nonzero_exit {
+                        return Err(anyhow!(res.summary));
                     }
-                }
-
-                let res = run_sandbox_extended(
-                    &node.config.sandbox_mode,
-                    &input_text,
-                    &node.config.code_template,
-                    resolved_cmd.as_deref(),
-                    resolved_workdir.as_deref(),
-                    node.config.timeout_secs.unwrap_or(20),
-                )
-                .await?;
+                    Ok(res)
+                }.await;
+                let res = finish_sandbox_step(active_git_sandbox.as_mut(), created_here, result).await?;
                 let mut structured = serde_json::to_value(&res)?;
-                if let Some(mut diff) = active_git_sandbox {
-                    let _ = git_worktree::capture_worktree_diff(&mut diff).await;
+                if let Some(diff) = active_git_sandbox {
                     if let Some(obj) = structured.as_object_mut() {
                         obj.insert("git_sandbox".into(), serde_json::to_value(&diff)?);
                     }
                 }
-                let status = if res.passed || allow_nonzero_exit {
-                    NodeRunStatus::Passed
-                } else {
-                    NodeRunStatus::Failed
-                };
                 let artifact = Artifact {
                     node_id: node.id.clone(),
                     content: res.summary.clone(),
@@ -1712,10 +1730,7 @@ impl HarnessEngine {
                     iteration,
                     created_at: Utc::now(),
                 };
-                if !res.passed && !allow_nonzero_exit {
-                    return Err(anyhow!(res.summary));
-                }
-                Ok((artifact, status, None))
+                Ok((artifact, NodeRunStatus::Passed, None))
             }
             NodeKind::ToolCall => {
                 let input_text = combine_parent_text(direct_parent_ids, upstream_artifacts);
@@ -2062,36 +2077,25 @@ impl HarnessEngine {
                 });
 
                 let mut active_git_sandbox = if node.config.git_sandbox_enabled {
-                    let configured_repo = node
+                    find_upstream_pending_git_sandbox(direct_parent_ids, upstream_artifacts)
+                } else {
+                    None
+                };
+                let created_here = node.config.git_sandbox_enabled && active_git_sandbox.is_none();
+                if created_here {
+                    let repo = node
                         .config
                         .git_repo_path
                         .as_deref()
                         .map(baton_providers::secrets::resolve_env_placeholders)
-                        .filter(|s| !s.trim().is_empty());
-                    let existing = find_upstream_pending_git_sandbox(
-                        direct_parent_ids,
-                        upstream_artifacts,
-                    );
-                    if let Some(prev) = existing {
-                        Some(prev)
-                    } else {
-                        let repo = configured_repo.ok_or_else(|| {
+                        .filter(|s| !s.trim().is_empty())
+                        .ok_or_else(|| {
                             anyhow!("开启 Git Worktree 沙盒保护需要填写本地 Git 仓库路径（可使用 ${{WORKSPACE}}）")
                         })?;
-                        Some(
-                            git_worktree::prepare_worktree(
-                                &repo,
-                                node.config.git_base_branch.as_deref(),
-                                run_id,
-                                &node.id,
-                                iteration,
-                            )
-                            .await?,
-                        )
-                    }
-                } else {
-                    None
-                };
+                    active_git_sandbox = Some(git_worktree::prepare_worktree(
+                        &repo, node.config.git_base_branch.as_deref(), run_id, &node.id, iteration,
+                    ).await?);
+                }
 
                 let images = collect_upstream_images(upstream_artifacts);
                 let req = CompletionRequest {
@@ -2113,7 +2117,7 @@ impl HarnessEngine {
                     .complete_with_fallback(provider, &req, fallback, Some(delta_tx))
                     .await;
                 let _ = forward_task.await;
-                let resp = response?;
+                let resp = finish_sandbox_step(active_git_sandbox.as_mut(), created_here, response).await?;
 
                 // A desktop application provides a handoff receipt, not a completion.
                 // Keep the draft empty until a human supplies the actual output.
@@ -2124,8 +2128,7 @@ impl HarnessEngine {
                 } else {
                     extract_json_object(&resp.content)
                 };
-                if let Some(ref mut diff) = active_git_sandbox {
-                    let _ = git_worktree::capture_worktree_diff(diff).await;
+                if let Some(diff) = active_git_sandbox {
                     let mut map = structured_data
                         .take()
                         .and_then(|v| v.as_object().cloned())
@@ -2185,8 +2188,9 @@ impl HarnessEngine {
         run: &mut WorkflowRun,
         event_tx: &broadcast::Sender<RunEvent>,
     ) -> WorkflowRun {
+        run.pending_node_ids = None;
         for st in run.node_states.values_mut() {
-            if matches!(st.status, NodeRunStatus::Running | NodeRunStatus::Pending) {
+            if matches!(st.status, NodeRunStatus::Running | NodeRunStatus::Pending | NodeRunStatus::WaitingHuman) {
                 st.status = NodeRunStatus::Idle;
                 let _ = event_tx.send(RunEvent::NodeStatusChanged {
                     run_id: run.id.clone(),
@@ -2343,6 +2347,24 @@ fn has_exit_code_downstream(graph: &WorkflowGraph, node_id: &str) -> bool {
     })
 }
 
+/// A failed step may discard only the worktree it created. Inherited changes
+/// still belong to an upstream node and must survive for inspection.
+async fn finish_sandbox_step<T>(
+    sandbox: Option<&mut GitSandboxDiff>,
+    created_here: bool,
+    result: Result<T>,
+) -> Result<T> {
+    let Some(diff) = sandbox else { return result };
+    let result = match result {
+        Ok(value) => git_worktree::capture_worktree_diff(diff).await.map(|_| value),
+        Err(err) => Err(err),
+    };
+    if created_here && result.is_err() {
+        git_worktree::discard_worktree(diff).await?;
+    }
+    result
+}
+
 fn find_upstream_pending_git_sandbox(
     direct_parent_ids: &[String],
     upstream: &HashMap<String, Artifact>,
@@ -2463,7 +2485,7 @@ fn evaluate_edge_condition(cond: &str, state: &NodeRunState) -> bool {
         if let Some(code) = data.and_then(|v| v.get("exit_code")).and_then(Value::as_i64) {
             return code == 0;
         }
-        return state.status == NodeRunStatus::Passed;
+        return matches!(state.status, NodeRunStatus::Passed | NodeRunStatus::Cached);
     }
     if lower == "fail" || lower == "error" {
         if let Some(passed) = data.and_then(|v| v.get("passed")).and_then(Value::as_bool) {
@@ -2702,7 +2724,11 @@ fn subflow_result(
             data["waiting_node_id"] = json!(waiting.node_id);
             data["instructions"] = json!(review_instructions(finished, &waiting.node_id));
             if let Some(meta) = draft.structured_data.as_ref() {
-                for field in ["arena_results", "arena_mode", "winner", "desktop_handoff"] {
+                for field in [
+                    "arena_results", "arena_mode", "winner", "desktop_handoff",
+                    "git_sandbox", "repair_circuit_breaker", "budget_exceeded",
+                    "spent_usd", "budget_cap_usd",
+                ] {
                     if let Some(value) = meta.get(field) {
                         data[field] = value.clone();
                     }
@@ -3361,15 +3387,99 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cached_success_conditions_keep_the_same_branch() {
+        let engine = HarnessEngine::new(Arc::new(MemoryStore::new()));
+        let mut graph = sample_graph("cached-branch", vec![
+            sample_node("source", "prompt_template", json!({"user_template": "ready"})),
+            sample_node("end", "prompt_template", json!({"user_template": "done"})),
+        ], &[("source", "end")]);
+        graph.edges[0].condition = Some("success".into());
+        let first = sample_run(&engine, &graph).await;
+        assert_eq!(first.node_states["end"].status, NodeRunStatus::Passed);
+        let second = sample_run(&engine, &graph).await;
+        assert_eq!(second.node_states["source"].status, NodeRunStatus::Cached);
+        assert_eq!(second.node_states["end"].status, NodeRunStatus::Cached);
+    }
+
+    #[tokio::test]
+    async fn budget_pauses_before_dispatching_siblings_or_starting_a_subflow() {
+        let engine = HarnessEngine::new(Arc::new(MemoryStore::new()));
+        let child = sample_graph("child", vec![
+            sample_node("inner", "llm_expert", json!({})),
+        ], &[]);
+        for kind in ["llm_expert", "subflow"] {
+            let mut nodes = vec![sample_node("z", kind, json!({"subflow_inline_graph": child}))];
+            if kind == "llm_expert" {
+                nodes.push(sample_node("a", "prompt_template", json!({})));
+            }
+            let mut graph = sample_graph("parent", nodes, &[]);
+            graph.max_budget_usd = 0.0;
+            let paused = sample_run(&engine, &graph).await;
+            assert_eq!(paused.status, RunStatus::WaitingHuman);
+            assert_eq!(paused.node_states["z"].status, NodeRunStatus::WaitingHuman);
+            if let Some(sibling) = paused.node_states.get("a") {
+                assert_eq!(sibling.status, NodeRunStatus::Pending);
+                assert_eq!(sibling.iteration, 0);
+            }
+            let (_tx, cancel) = watch::channel(false);
+            let decision = HitlResumeRequest {
+                node_id: "z".into(), action: HitlAction::Approve,
+                edited_content: None, feedback: None, reject_to_node_id: None,
+                budget_increase_usd: Some(1.0),
+            };
+            let finished = engine.resume_hitl(graph, mock_providers(), &paused.id, decision,
+                broadcast::channel(16).0, cancel).await.unwrap();
+            assert_eq!(finished.status, RunStatus::Completed);
+            assert!(finished.node_states.values().all(|s| s.iteration == 1));
+        }
+    }
+
+    #[tokio::test]
+    async fn nested_budget_pause_reaches_the_parent_and_can_be_discarded() {
+        let engine = HarnessEngine::new(Arc::new(MemoryStore::new()));
+        let mut child = sample_graph("inner", vec![
+            sample_node("model", "llm_expert", json!({})),
+        ], &[]);
+        child.max_budget_usd = 0.0;
+        let graph = sample_graph("outer", vec![
+            sample_node("pack", "subflow", json!({"subflow_inline_graph": child})),
+        ], &[]);
+        let paused = sample_run(&engine, &graph).await;
+        assert_eq!(paused.status, RunStatus::WaitingHuman);
+        let meta = paused.node_states["pack"].output.as_ref().unwrap().structured_data.as_ref().unwrap();
+        assert_eq!(meta["budget_exceeded"], true);
+        assert_eq!(meta["budget_cap_usd"], 0.0);
+        assert_eq!(meta["spent_usd"], 0.0);
+        let (_tx, cancel) = watch::channel(false);
+        let decision = HitlResumeRequest {
+            node_id: "pack".into(), action: HitlAction::RejectAndDiscard,
+            edited_content: None, feedback: None, reject_to_node_id: None, budget_increase_usd: None,
+        };
+        let done = engine.resume_hitl(graph, mock_providers(), &paused.id, decision,
+            broadcast::channel(16).0, cancel).await.unwrap();
+        let nested = engine.store.load_run(meta["subflow_run_id"].as_str().unwrap()).unwrap().unwrap();
+        for run in [done, nested] {
+            assert_eq!(run.status, RunStatus::Cancelled);
+            assert!(run.pending_node_ids.is_none());
+            assert!(run.node_states.values().all(|s| s.status == NodeRunStatus::Idle));
+        }
+    }
+
+    #[tokio::test]
     async fn conditional_routing_supports_exit_code_regex_and_json_fields() {
         let engine = HarnessEngine::new(Arc::new(MemoryStore::new()));
+        let failing_check = if cfg!(windows) {
+            "echo ERR_42 1>&2 & exit /b 2"
+        } else {
+            "echo 'ERR_42' >&2; exit 2"
+        };
         let mut graph: WorkflowGraph = serde_json::from_value(json!({
             "id": "cond-routing",
             "name": "cond-routing",
             "nodes": [
                 sample_node("check", "code_sandbox", json!({
                     "sandbox_mode": "shell_command",
-                    "sandbox_command": "echo 'ERR_42' >&2; exit 2"
+                    "sandbox_command": failing_check
                 })),
                 sample_node("route", "router", json!({
                     "routes": [
@@ -3406,7 +3516,8 @@ mod tests {
     #[tokio::test]
     async fn controlled_repair_loop_and_budget_cap_suspend_to_human_review() {
         let engine = HarnessEngine::new(Arc::new(MemoryStore::new()));
-        // 1. Auto-repair loop hits max_iterations=2 and suspends to WaitingHuman instead of looping forever
+        // Exercise the full supported retry limit, beyond the old global scheduler guard.
+        let failing_lint = if cfg!(windows) { "exit /b 1" } else { "exit 1" };
         let repair_graph: WorkflowGraph = serde_json::from_value(json!({
             "id": "repair-cap",
             "name": "repair-cap",
@@ -3415,8 +3526,8 @@ mod tests {
                 sample_node("coder", "prompt_template", json!({"user_template": "attempt fb={{ revision_feedback }}"})),
                 sample_node("lint", "code_sandbox", json!({
                     "sandbox_mode": "shell_command",
-                    "sandbox_command": "echo 'lint error' >&2; exit 1",
-                    "max_iterations": 2,
+                    "sandbox_command": failing_lint,
+                    "max_iterations": 20,
                     "retry_target_node_id": "coder"
                 }))
             ],
@@ -3433,8 +3544,8 @@ mod tests {
         let paused = sample_run(&engine, &repair_graph).await;
         assert_eq!(paused.status, RunStatus::WaitingHuman);
         assert_eq!(paused.node_states["lint"].status, NodeRunStatus::WaitingHuman);
-        assert_eq!(paused.node_states["lint"].iteration, 2);
-        assert!(paused.node_states["coder"].history.len() >= 2);
+        assert_eq!(paused.node_states["lint"].iteration, 20);
+        assert_eq!(paused.node_states["coder"].history.len(), 20);
 
         // 2. Budget Cap exceeded suspends to WaitingHuman; approving with budget increase resumes and completes!
         let budget_graph: WorkflowGraph = serde_json::from_value(json!({
@@ -3460,6 +3571,7 @@ mod tests {
         let req = StartRunRequest::default();
         let (mut run, targets) = engine.prepare_run(&budget_graph, &req).unwrap();
         run.total_cost_usd = 0.05;
+        run.node_states.get_mut("llm1").unwrap().review_feedback = Some("keep this feedback".into());
         let budget_paused = engine
             .execute_run(budget_graph.clone(), providers.clone(), run, targets, req, broadcast::channel(32).0)
             .await
@@ -3499,6 +3611,9 @@ mod tests {
         assert_eq!(resumed.status, RunStatus::Completed);
         assert_eq!(resumed.node_states["llm1"].status, NodeRunStatus::Passed);
         assert_eq!(resumed.node_states["llm2"].status, NodeRunStatus::Passed);
+        let prompt = resumed.node_states["llm1"].rendered_prompt.as_deref().unwrap();
+        assert!(prompt.contains("keep this feedback"));
+        assert!(!prompt.contains("预算熔断"));
     }
 
     #[tokio::test]
@@ -3509,6 +3624,7 @@ mod tests {
             vec!["init"],
             vec!["config", "user.email", "baton@local"],
             vec!["config", "user.name", "Baton"],
+            vec!["config", "core.autocrlf", "false"],
         ] {
             assert!(tokio::process::Command::new("git")
                 .args(&args)
@@ -3518,7 +3634,9 @@ mod tests {
                 .unwrap()
                 .success());
         }
-        tokio::fs::write(repo.join("app.txt"), "v1\n").await.unwrap();
+        let project = repo.join("project");
+        tokio::fs::create_dir(&project).await.unwrap();
+        tokio::fs::write(project.join("app.txt"), "v1\n").await.unwrap();
         for args in [vec!["add", "."], vec!["commit", "-m", "init"]] {
             assert!(tokio::process::Command::new("git")
                 .args(&args)
@@ -3536,19 +3654,37 @@ mod tests {
             "nodes": [
                 sample_node("edit", "code_sandbox", json!({
                     "sandbox_mode": "shell_command",
-                    "sandbox_command": "printf 'v2-from-worktree\\n' > app.txt",
+                    "sandbox_command": "echo v2-from-worktree>app.txt",
                     "git_sandbox_enabled": true,
+                    "sandbox_workdir": project.to_string_lossy(),
                     "git_repo_path": repo.to_string_lossy()
                 })),
+                sample_node("route", "router", json!({})),
                 sample_node("review", "human_checkpoint", json!({
                     "hitl_instructions": "审阅代码 Diff"
                 }))
             ],
-            "edges": [{"id": "e1", "source": "edit", "target": "review"}],
+            "edges": [
+                {"id": "e1", "source": "edit", "target": "route"},
+                {"id": "e2", "source": "route", "target": "review"}
+            ],
             "created_at": Utc::now(),
             "updated_at": Utc::now()
         }))
         .unwrap();
+
+        // A bad working directory must not leave a new checkout behind.
+        let mut invalid = graph.clone();
+        invalid.nodes[0].config.sandbox_workdir = Some(repo.join("missing").to_string_lossy().into());
+        let failed = sample_run(&engine, &invalid).await;
+        assert_eq!(failed.status, RunStatus::Failed);
+        let worktrees = tokio::process::Command::new("git")
+            .args(["worktree", "list", "--porcelain"])
+            .current_dir(&repo)
+            .output().await.unwrap();
+        assert!(worktrees.status.success());
+        assert_eq!(String::from_utf8_lossy(&worktrees.stdout).lines()
+            .filter(|line| line.starts_with("worktree ")).count(), 1);
 
         // 1. Run -> pauses at review with captured unified diff, main repo STILL untouched (v1)
         let paused1 = sample_run(&engine, &graph).await;
@@ -3564,10 +3700,20 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("v2-from-worktree"));
-        assert_eq!(tokio::fs::read_to_string(repo.join("app.txt")).await.unwrap(), "v1\n");
+        assert_eq!(tokio::fs::read_to_string(project.join("app.txt")).await.unwrap(), "v1\n");
+
+        // A stale or invalid revision target should leave the review intact.
+        let (_tx, cancel_rx) = watch::channel(false);
+        let bad_target = HitlResumeRequest {
+            node_id: "review".into(), action: HitlAction::RejectAndRevise,
+            edited_content: None, feedback: None, reject_to_node_id: Some("missing".into()),
+            budget_increase_usd: None,
+        };
+        assert!(engine.resume_hitl(graph.clone(), mock_providers(), &paused1.id, bad_target,
+            broadcast::channel(32).0, cancel_rx.clone()).await.is_err());
+        assert!(std::path::Path::new(diff_json["worktree_path"].as_str().unwrap()).is_dir());
 
         // Reject & Discard -> cleans up worktree, main repo stays v1
-        let (_tx, cancel_rx) = watch::channel(false);
         let discarded = engine
             .resume_hitl(
                 graph.clone(),
@@ -3587,11 +3733,16 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(discarded.status, RunStatus::Cancelled);
-        assert_eq!(tokio::fs::read_to_string(repo.join("app.txt")).await.unwrap(), "v1\n");
+        assert_eq!(discarded.node_states["review"].status, NodeRunStatus::Idle);
+        assert_eq!(tokio::fs::read_to_string(project.join("app.txt")).await.unwrap(), "v1\n");
 
         // 2. Run again -> Approve -> applies patch cleanly to main repo!
         let paused2 = sample_run(&engine, &graph).await;
         assert_eq!(paused2.status, RunStatus::WaitingHuman);
+        assert_eq!(paused2.node_states["route"].status, NodeRunStatus::Passed);
+        let second_diff = &paused2.node_states["review"].output.as_ref().unwrap()
+            .structured_data.as_ref().unwrap()["git_sandbox"];
+        assert_ne!(second_diff["worktree_path"], diff_json["worktree_path"]);
         let approved = engine
             .resume_hitl(
                 graph,
@@ -3612,8 +3763,8 @@ mod tests {
             .unwrap();
         assert_eq!(approved.status, RunStatus::Completed);
         assert_eq!(
-            tokio::fs::read_to_string(repo.join("app.txt")).await.unwrap(),
-            "v2-from-worktree\n"
+            tokio::fs::read_to_string(project.join("app.txt")).await.unwrap().trim_end(),
+            "v2-from-worktree"
         );
 
         let _ = tokio::fs::remove_dir_all(&repo).await;

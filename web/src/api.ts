@@ -174,6 +174,11 @@ export const api = {
       `/api/workflows/${encodeURIComponent(id)}/export${qs ? `?${qs}` : ''}`
     );
   },
+  exportWorkflowDraft: (workflow: WorkflowGraph) =>
+    request<SafeExportWorkflowResponse>(`/api/workflows/${encodeURIComponent(workflow.id)}/export`, {
+      method: 'POST',
+      body: JSON.stringify(workflow),
+    }),
 
   listRuns: (workflowId: string) =>
     request<WorkflowRun[]>(`/api/workflows/${encodeURIComponent(workflowId)}/runs`),

@@ -53,6 +53,7 @@ interface InspectorPanelProps {
   providers: ProviderConfig[];
   presets: PromptPreset[];
   runState?: NodeRunState;
+  reviewGraph?: WorkflowGraph | null;
   activeRunId: string | null;
   parentRunId?: string | null;
   onUpdateNode: (updated: WorkflowNode) => void;
@@ -220,6 +221,7 @@ const NodePanel: React.FC<
   providers,
   presets,
   runState,
+  reviewGraph,
   activeRunId,
   parentRunId,
   onUpdateNode,
@@ -255,6 +257,11 @@ const NodePanel: React.FC<
   const [hitlFeedback, setHitlFeedback] = useState('');
   const [rejectTargetId, setRejectTargetId] = useState('');
   const [budgetBump, setBudgetBump] = useState('2.0');
+  const validBudgetBump = Number.isFinite(Number(budgetBump)) && Number(budgetBump) >= 0.1;
+  const [invalidHandle, setInvalidHandle] = useState<{ index: number; value: string } | null>(null);
+  const connectedHandles = new Set(
+    node.kind === 'router' ? edges?.filter((e) => e.source === node.id).map((e) => e.source_handle) : []
+  );
   const [showRenderedPrompt, setShowRenderedPrompt] = useState(false);
   const [newGuardrail, setNewGuardrail] = useState('');
   const [previewing, setPreviewing] = useState(false);
@@ -276,6 +283,11 @@ const NodePanel: React.FC<
   const currentEdit = useRef({ node, onUpdateNode });
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const upstreamVars = useMemo(() => upstreamNodes(node.id, allNodes, edges), [node.id, allNodes, edges]);
+  // The engine resumes the saved run graph. A nested checkpoint resolves its targets in the child graph.
+  const reviewTargets = useMemo(() => {
+    if (node.kind === 'subflow') return [];
+    return reviewGraph ? upstreamNodes(node.id, reviewGraph.nodes, reviewGraph.edges) : upstreamVars;
+  }, [node.id, node.kind, reviewGraph, upstreamVars]);
   const variables = useMemo(() => promptVariables(upstreamVars), [upstreamVars]);
   const reviewKey = JSON.stringify([
     activeRunId,
@@ -336,6 +348,8 @@ const NodePanel: React.FC<
       const saved = reviewDraft.current?.key === reviewKey ? reviewDraft.current : null;
       setHitlDraft(saved?.text ?? (desktopHandoff ? '' : runState.output?.content ?? ''));
       setHitlFeedback(saved?.feedback ?? '');
+      setRejectTargetId('');
+      setBudgetBump('2.0');
       if (panel.current) panel.current.scrollTop = 0;
     }
   }, [reviewKey, reviewDraft, runState?.status, runState?.output?.content, desktopHandoff]);
@@ -1214,35 +1228,52 @@ const NodePanel: React.FC<
                     <span>条件路由规则（关键词 / 退出码 / 正则 / JSON 字段）</span>
                     <button
                       className="btn btn-sm btn-ghost"
-                      onClick={() =>
+                      onClick={() => {
+                        const routes = node.config.routes;
+                        let suffix = routes.length + 1;
+                        while (routes.some((r) => r.target_handle === `branch_${suffix}` || r.label === `分支 ${suffix}`)) {
+                          suffix++;
+                        }
                         updateConfig({
                           routes: [
-                            ...node.config.routes,
+                            ...routes,
                             {
-                              label: `分支 ${node.config.routes.length + 1}`,
+                              label: `分支 ${suffix}`,
                               keyword_pattern: '',
-                              target_handle: `branch_${node.config.routes.length + 1}`,
+                              target_handle: `branch_${suffix}`,
                               condition_kind: 'keyword',
                             },
                           ],
-                        })
-                      }
+                        });
+                      }}
                     >
                       <Plus size={14} strokeWidth={1.5} />
                       添加规则
                     </button>
                   </label>
+                  {connectedHandles.size > 0 && (
+                    <span className="count-meta">修改已连接的分支标识或删除分支前，请先断开对应连线。</span>
+                  )}
                   {node.config.routes.map((r, idx) => (
                     <div key={idx} className="surface-card" style={{ padding: 8, gap: 6 }}>
                       <div className="field-row">
                         <input
                           className="text-input"
                           aria-label={`分支 ${idx + 1} 的标识`}
-                          value={r.target_handle}
+                          value={invalidHandle?.index === idx ? invalidHandle.value : r.target_handle}
+                          disabled={connectedHandles.has(r.target_handle)}
+                          aria-invalid={invalidHandle?.index === idx}
                           placeholder="分支标识 (handle)"
+                          onBlur={() => setInvalidHandle(null)}
                           onChange={(e) => {
                             const routes = [...node.config.routes];
-                            routes[idx] = { ...r, target_handle: e.target.value };
+                            const value = e.target.value;
+                            if (!value.trim() || routes.some((route, i) => i !== idx && route.target_handle === value.trim())) {
+                              setInvalidHandle({ index: idx, value });
+                              return;
+                            }
+                            setInvalidHandle(null);
+                            routes[idx] = { ...r, target_handle: value.trim() };
                             updateConfig({ routes });
                           }}
                         />
@@ -1262,6 +1293,9 @@ const NodePanel: React.FC<
                           <option value="json_field">JSON 结构判断</option>
                         </select>
                       </div>
+                      {invalidHandle?.index === idx && (
+                        <span role="alert" className="count-meta">请输入非空且不重复的分支标识。</span>
+                      )}
                       <div style={{ display: 'flex', gap: 6 }}>
                         <input
                           className="text-input"
@@ -1287,6 +1321,7 @@ const NodePanel: React.FC<
                           <button
                             className="btn btn-sm btn-icon btn-ghost"
                             aria-label={`删除分支 ${idx + 1}`}
+                            disabled={connectedHandles.has(r.target_handle)}
                             onClick={() =>
                               updateConfig({ routes: node.config.routes.filter((_, i) => i !== idx) })
                             }
@@ -1743,15 +1778,18 @@ const NodePanel: React.FC<
                           className="text-input tabular"
                           type="number"
                           min="0.1"
-                          step="0.5"
+                          step="any"
+                          aria-invalid={!validBudgetBump}
                           value={budgetBump}
                           onChange={(e) => setBudgetBump(e.target.value)}
                         />
+                        {!validBudgetBump && <span role="alert">追加金额不能低于 0.10 美元。</span>}
                       </div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                         <button
                           className="btn btn-primary"
                           style={{ flex: 1 }}
+                          disabled={!validBudgetBump}
                           onClick={() =>
                             onResumeHitl(
                               node.id,
@@ -1759,7 +1797,7 @@ const NodePanel: React.FC<
                               undefined,
                               undefined,
                               null,
-                              Math.max(0.1, Number(budgetBump) || 1.0)
+                              Number(budgetBump)
                             )
                           }
                         >
@@ -1803,7 +1841,7 @@ const NodePanel: React.FC<
                               setHitlFeedback(e.target.value);
                             }}
                           />
-                          {upstreamVars.length > 0 && (
+                          {reviewTargets.length > 0 && (
                             <div className="field">
                               <label htmlFor="hitl-reject-target">定点打回目标节点</label>
                               <select
@@ -1814,7 +1852,7 @@ const NodePanel: React.FC<
                                 onChange={(e) => setRejectTargetId(e.target.value)}
                               >
                                 <option value="">直接上游节点（默认）</option>
-                                {upstreamVars.map((u) => (
+                                {reviewTargets.map((u) => (
                                   <option key={u.id} value={u.id}>
                                     {u.label} ({u.id})
                                   </option>
@@ -1850,7 +1888,7 @@ const NodePanel: React.FC<
                           <Check size={16} strokeWidth={1.5} />
                           <span>{gitDiff ? '通过并应用到主工作区' : '确认放行'}</span>
                         </button>
-                        {!desktopHandoff && (
+                        {!desktopHandoff && (reviewTargets.length > 0 || review?.waiting_node_id) && (
                           <button
                             className="btn"
                             onClick={() =>

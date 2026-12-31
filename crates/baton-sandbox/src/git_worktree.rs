@@ -70,7 +70,8 @@ pub async fn prepare_worktree(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or("HEAD");
-    let base_commit = git_checked(&repo_root, &["rev-parse", base_ref])
+    let revision = format!("{base_ref}^{{commit}}");
+    let base_commit = git_checked(&repo_root, &["rev-parse", "--verify", "--end-of-options", &revision])
         .await
         .with_context(|| format!("无法解析基准提交或分支 `{base_ref}`（请确认仓库至少有一次提交）"))?;
 
@@ -101,104 +102,106 @@ pub async fn prepare_worktree(
         changed_files: vec![],
         diff_stat: String::new(),
         unified_diff: String::new(),
+        patch_hash: String::new(),
         status: "pending".into(),
         workspace_was_dirty,
     })
 }
 
+/// Map a repository subdirectory to its counterpart in the isolated checkout.
+pub fn resolve_workdir(diff: &GitSandboxDiff, configured: Option<&str>) -> Result<String> {
+    let wt = Path::new(&diff.worktree_path).canonicalize()
+        .context("找不到 Git 沙盒工作区")?;
+    let path = Path::new(configured.unwrap_or_default().trim());
+    let mapped = if path.is_absolute() {
+        let repo = Path::new(&diff.repo_path).canonicalize()?;
+        let source = path.canonicalize().context("找不到配置的沙盒工作目录")?;
+        let relative = source.strip_prefix(&repo).or_else(|_| source.strip_prefix(&wt))
+            .context("沙盒工作目录必须位于所选 Git 仓库中")?;
+        wt.join(relative)
+    } else {
+        wt.join(path)
+    };
+    let dir = mapped.canonicalize().context("工作目录在 Git 沙盒中不存在")?;
+    if !dir.starts_with(&wt) || !dir.is_dir() {
+        return Err(anyhow!("工作目录必须位于 Git 沙盒内"));
+    }
+    // Keep the original path form for cmd.exe (canonicalize adds a verbatim prefix on Windows).
+    Ok(Path::new(&diff.worktree_path).join(dir.strip_prefix(&wt)?).to_string_lossy().into_owned())
+}
+
+// Do not act on a moved checkout or a branch that no longer belongs to this run.
+async fn checked_worktree(diff: &GitSandboxDiff) -> Result<&Path> {
+    let wt = Path::new(&diff.worktree_path);
+    let tmp_root = std::env::temp_dir().join("baton-worktrees");
+    if !diff.branch_name.starts_with("baton/sandbox-")
+        || wt.parent() != Some(tmp_root.as_path())
+        || !wt.join(".git").is_file()
+        || git_checked(wt, &["symbolic-ref", "--short", "HEAD"]).await? != diff.branch_name
+    {
+        return Err(anyhow!("无法确认 Git 沙盒目录及临时分支，已保留工作区"));
+    }
+    Ok(wt)
+}
+
+async fn read_patch(wt: &Path, base_commit: &str) -> Result<Vec<u8>> {
+    git_checked(wt, &["add", "-N", "."]).await?;
+    let patch = git_output(wt, &[
+        "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", base_commit, "--",
+    ]).await?;
+    if !patch.status.success() {
+        return Err(anyhow!("导出沙盒补丁失败: {}", String::from_utf8_lossy(&patch.stderr).trim()));
+    }
+    Ok(patch.stdout)
+}
+
 /// Capture all tracked + untracked file changes inside the worktree as a unified diff.
 pub async fn capture_worktree_diff(diff: &mut GitSandboxDiff) -> Result<()> {
-    let wt = PathBuf::from(&diff.worktree_path);
-    if !wt.is_dir() {
-        return Err(anyhow!(
-            "Git worktree 沙盒目录已不存在: {}",
-            diff.worktree_path
-        ));
-    }
+    let wt = checked_worktree(diff).await?;
+    let patch = read_patch(wt, &diff.base_commit).await?;
+    let short_status = git_checked(wt, &["status", "--short"]).await?;
+    let stat = git_checked(wt, &["diff", "--stat", &diff.base_commit, "--"]).await?;
+    let preview = git_checked(wt, &[
+        "diff", "--no-ext-diff", "--no-textconv", "--no-color", &diff.base_commit, "--",
+    ]).await?;
 
-    // Mark newly created untracked files as intent-to-add so `git diff HEAD` includes them.
-    let _ = git_output(&wt, &["add", "-N", "."]).await;
-
-    let short_status = git_checked(&wt, &["status", "--short"]).await.unwrap_or_default();
-    diff.changed_files = short_status
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(String::from)
-        .collect();
-
-    diff.diff_stat = git_checked(&wt, &["diff", "--stat", &diff.base_commit])
-        .await
-        .unwrap_or_default();
-
-    let raw_diff = git_checked(&wt, &["diff", &diff.base_commit])
-        .await
-        .unwrap_or_default();
-    if raw_diff.chars().count() > MAX_DIFF_CHARS {
-        let head: String = raw_diff.chars().take(MAX_DIFF_CHARS).collect();
-        diff.unified_diff = format!("{head}\n\n... (diff truncated at {MAX_DIFF_CHARS} chars)");
+    diff.changed_files = short_status.lines().map(str::trim).map(String::from).collect();
+    diff.diff_stat = stat;
+    diff.patch_hash = blake3::hash(&patch).to_hex().to_string();
+    diff.unified_diff = if preview.chars().count() > MAX_DIFF_CHARS {
+        let head: String = preview.chars().take(MAX_DIFF_CHARS).collect();
+        format!("{head}\n\n... (diff truncated at {MAX_DIFF_CHARS} chars)")
     } else {
-        diff.unified_diff = raw_diff;
-    }
+        preview
+    };
     Ok(())
 }
 
-/// Apply all changes from the sandbox worktree into the main working tree, then clean up worktree & temp branch.
+/// Apply exactly the reviewed patch without staging files or leaving conflict markers.
 pub async fn apply_worktree_changes(diff: &GitSandboxDiff) -> Result<String> {
-    let repo_root = PathBuf::from(&diff.repo_path);
-    let wt = PathBuf::from(&diff.worktree_path);
-    if !wt.is_dir() {
-        return Err(anyhow!(
-            "Git worktree 沙盒目录不存在，无法应用变更: {}",
-            diff.worktree_path
-        ));
+    let wt = checked_worktree(diff).await?;
+    let patch = read_patch(wt, &diff.base_commit).await?;
+    if blake3::hash(&patch).to_hex().as_str() != diff.patch_hash {
+        return Err(anyhow!("沙盒文件与审核时的内容不一致，已保留工作区，请重新审核"));
     }
-
-    let _ = git_output(&wt, &["add", "-N", "."]).await;
-    let patch_out = git_output(&wt, &["diff", "--binary", &diff.base_commit]).await?;
-    if !patch_out.status.success() {
-        return Err(anyhow!(
-            "导出沙盒补丁失败: {}",
-            String::from_utf8_lossy(&patch_out.stderr).trim()
-        ));
-    }
-
-    let patch_bytes = patch_out.stdout;
-    if patch_bytes.is_empty() {
-        let _ = discard_worktree(diff).await;
+    if patch.is_empty() {
+        discard_worktree(diff).await?;
         return Ok("沙盒中无文件变更，已自动清理临时 worktree。".into());
     }
 
     let patch_file = std::env::temp_dir().join(format!("baton-patch-{}.diff", uuid::Uuid::new_v4()));
-    tokio::fs::write(&patch_file, &patch_bytes).await?;
-    let patch_str = patch_file.to_string_lossy().to_string();
-
-    // Try clean apply first; fall back to 3-way merge if main working tree shifted slightly.
-    let apply_direct = git_output(&repo_root, &["apply", "--whitespace=nowarn", &patch_str]).await?;
-    let applied = if apply_direct.status.success() {
-        Ok(())
-    } else {
-        let apply_3way = git_output(
-            &repo_root,
-            &["apply", "--3way", "--whitespace=nowarn", &patch_str],
-        )
-        .await?;
-        if apply_3way.status.success() {
-            Ok(())
-        } else {
-            let err_direct = String::from_utf8_lossy(&apply_direct.stderr).trim().to_string();
-            let err_3way = String::from_utf8_lossy(&apply_3way.stderr).trim().to_string();
-            Err(anyhow!(
-                "将沙盒变更应用到主工作区时发生冲突（临时沙盒已保留以便手动处理）: {} {}",
-                err_direct,
-                err_3way
-            ))
-        }
-    };
+    tokio::fs::write(&patch_file, &patch).await?;
+    // A failed --3way fallback can modify both the index and the working tree.
+    // A normal git apply is atomic and leaves the user's changes alone on conflict.
+    let result = git_checked(
+        Path::new(&diff.repo_path),
+        &["apply", "--whitespace=nowarn", &patch_file.to_string_lossy()],
+    ).await;
     let _ = tokio::fs::remove_file(&patch_file).await;
-    applied?;
-
-    let _ = discard_worktree(diff).await;
+    result.context("将沙盒变更应用到主工作区失败，已保留临时沙盒以便手动处理")?;
+    if let Err(err) = discard_worktree(diff).await {
+        return Ok(format!("已应用变更，临时分支 `{}` 未能清理：{err}", diff.branch_name));
+    }
     Ok(format!(
         "已将 {} 处变更应用到主工作区（{}）并清理临时分支 `{}`。",
         diff.changed_files.len().max(1),
@@ -207,23 +210,12 @@ pub async fn apply_worktree_changes(diff: &GitSandboxDiff) -> Result<String> {
     ))
 }
 
-/// Remove the temporary git worktree and delete its sandbox branch without touching the main repo.
+/// Remove only the registered temporary worktree and its own branch.
 pub async fn discard_worktree(diff: &GitSandboxDiff) -> Result<()> {
-    let repo_root = PathBuf::from(&diff.repo_path);
-    let wt = PathBuf::from(&diff.worktree_path);
-
-    if repo_root.is_dir() {
-        let _ = git_output(
-            &repo_root,
-            &["worktree", "remove", "--force", &diff.worktree_path],
-        )
-        .await;
-        let _ = git_output(&repo_root, &["worktree", "prune"]).await;
-        let _ = git_output(&repo_root, &["branch", "-D", &diff.branch_name]).await;
-    }
-    if wt.exists() {
-        let _ = tokio::fs::remove_dir_all(&wt).await;
-    }
+    checked_worktree(diff).await?;
+    let repo = Path::new(&diff.repo_path);
+    git_checked(repo, &["worktree", "remove", "--force", &diff.worktree_path]).await?;
+    git_checked(repo, &["branch", "-D", "--", &diff.branch_name]).await?;
     Ok(())
 }
 
@@ -235,12 +227,56 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("baton-git-test-{}", uuid::Uuid::new_v4()));
         tokio::fs::create_dir_all(&dir).await.unwrap();
         git_checked(&dir, &["init"]).await.unwrap();
+        git_checked(&dir, &["config", "core.autocrlf", "false"]).await.unwrap();
         git_checked(&dir, &["config", "user.email", "test@baton.local"]).await.unwrap();
         git_checked(&dir, &["config", "user.name", "Baton Test"]).await.unwrap();
         tokio::fs::write(dir.join("hello.txt"), "hello v1\n").await.unwrap();
         git_checked(&dir, &["add", "."]).await.unwrap();
         git_checked(&dir, &["commit", "-m", "initial"]).await.unwrap();
         dir
+    }
+
+    #[tokio::test]
+    async fn worktree_maps_subdirectories_and_rejects_outside_paths() {
+        let repo = init_temp_repo().await;
+        let diff = prepare_worktree(&repo.to_string_lossy(), None, "paths", "test", 1).await.unwrap();
+        let wt = Path::new(&diff.worktree_path);
+        let subdir = repo.join("sub folder");
+        tokio::fs::create_dir(&subdir).await.unwrap();
+        tokio::fs::create_dir(wt.join("sub folder")).await.unwrap();
+        for path in ["sub folder", subdir.to_str().unwrap()] {
+            let resolved = resolve_workdir(&diff, Some(path)).unwrap();
+            assert_eq!(Path::new(&resolved), wt.join("sub folder"));
+        }
+        assert!(resolve_workdir(&diff, Some("..")).is_err());
+        assert!(resolve_workdir(&diff, repo.parent().unwrap().to_str()).is_err());
+        discard_worktree(&diff).await.unwrap();
+        tokio::fs::remove_dir_all(repo).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn stale_or_conflicting_patch_never_changes_the_main_checkout() {
+        let repo = init_temp_repo().await;
+        let mut diff = prepare_worktree(&repo.to_string_lossy(), None, "review", "test", 1).await.unwrap();
+        let wt = PathBuf::from(&diff.worktree_path);
+        let original = repo.join("hello.txt");
+        tokio::fs::write(wt.join("hello.txt"), "reviewed\n").await.unwrap();
+        capture_worktree_diff(&mut diff).await.unwrap();
+        tokio::fs::write(wt.join("extra.dat"), [0, 1, 2]).await.unwrap();
+        assert!(apply_worktree_changes(&diff).await.is_err());
+        assert_eq!(tokio::fs::read_to_string(&original).await.unwrap(), "hello v1\n");
+        assert!(!repo.join("extra.dat").exists());
+
+        capture_worktree_diff(&mut diff).await.unwrap();
+        tokio::fs::write(&original, "new main change\n").await.unwrap();
+        git_checked(&repo, &["add", "hello.txt"]).await.unwrap();
+        git_checked(&repo, &["commit", "-m", "change base"]).await.unwrap();
+        assert!(apply_worktree_changes(&diff).await.is_err());
+        assert_eq!(tokio::fs::read_to_string(&original).await.unwrap(), "new main change\n");
+        assert!(git_checked(&repo, &["status", "--porcelain"]).await.unwrap().is_empty());
+        assert!(wt.is_dir());
+        discard_worktree(&diff).await.unwrap();
+        tokio::fs::remove_dir_all(repo).await.unwrap();
     }
 
     #[tokio::test]

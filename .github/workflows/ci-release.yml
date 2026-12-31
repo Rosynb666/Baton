@@ -155,11 +155,12 @@ jobs:
           cp web/THIRD_PARTY_NOTICES.txt "$STAGE/$PKG/web/"
           cp qa/smoke.py qa/README.md "$STAGE/$PKG/qa/"
           chmod 0755 "$STAGE/$PKG/start.sh" "$STAGE/$PKG/bin/baton"
-          (cd "$STAGE/$PKG" && find . -type f ! -name SHA256SUMS.txt | sort | sed 's|^\./||' | xargs sha256sum > SHA256SUMS.txt)
+          (cd "$STAGE/$PKG" && find . -type f ! -name SHA256SUMS.txt | sort | sed 's|^\./||' | xargs shasum -a 256 > SHA256SUMS.txt)
           tar -czf "dist/$PKG.tar.gz" -C "$STAGE" "$PKG"
-          sha256sum "dist/$PKG.tar.gz" > "dist/$PKG.tar.gz.sha256"
+          (cd dist && shasum -a 256 "$PKG.tar.gz" > "$PKG.tar.gz.sha256" && shasum -a 256 -c "$PKG.tar.gz.sha256")
           mkdir "$STAGE/verify package"
           tar -xzf "dist/$PKG.tar.gz" -C "$STAGE/verify package"
+          (cd "$STAGE/verify package/$PKG" && shasum -a 256 -c SHA256SUMS.txt)
           test -x "$STAGE/verify package/$PKG/start.sh"
           test -x "$STAGE/verify package/$PKG/bin/baton"
           python3 -c "from pathlib import Path; assert b'\r\n' not in Path('$STAGE/verify package/$PKG/start.sh').read_bytes()"
