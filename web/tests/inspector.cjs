@@ -43,6 +43,7 @@ function loadComponents() {
         export * from './src/components/InspectorTextField';
         export * from './src/components/AgentLaunchModal';
         export * from './src/components/ProviderModal';
+        export * from './src/components/WorkflowManagerModal';
         export * from './src/utils/agent';
         export { api } from './src/api';
       `,
@@ -61,7 +62,7 @@ function loadComponents() {
 }
 
 const {
-  InspectorPanel, upstreamNodes, promptVariables, AgentLaunchModal, ProviderModal,
+  InspectorPanel, upstreamNodes, promptVariables, AgentLaunchModal, ProviderModal, WorkflowManagerModal,
   parseCliArgs, formatCliArgs, api,
 } = loadComponents();
 const kinds = [
@@ -438,6 +439,60 @@ test('桌面端可作独立专家但不用于缓存、自动审稿或模型对�
 });
 
 
+test('安全导出提交当前草稿，只下载服务端处理后的文件，失败时停止下载', async (t) => {
+  const workflow = {
+    id: 'draft', name: '未保存的画布', description: '原说明', max_budget_usd: 1,
+    nodes: [nodeOf('input')], edges: [],
+  };
+  const downloads = [];
+  t.mock.method(URL, 'createObjectURL', (blob) => {
+    downloads.push(blob);
+    return 'blob:fixture';
+  });
+  const cleaned = { ...workflow, description: '已处理的说明' };
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({
+    workflow: cleaned, report: { redacted_secrets: 1, normalized_paths: 0 },
+  })));
+  await mountDialog(t, WorkflowManagerModal, { workflow, totalWorkflows: 1 });
+  await edit('#workflow-description', '刚修改的说明');
+  await click('安全导出 JSON');
+  const [url, opts] = fetchMock.mock.calls[0].arguments;
+  assert.equal(url, '/api/workflows/draft/export');
+  assert.equal(opts.method, 'POST');
+  assert.deepEqual(JSON.parse(opts.body), { ...workflow, description: '刚修改的说明' });
+  assert.equal(downloads.length, 1);
+  assert.deepEqual(JSON.parse(await downloads[0].text()), cleaned);
+  assert.match(document.querySelector('[role=status]').textContent, /已脱敏 1 处/);
+  fetchMock.mock.mockImplementation(async () => new Response('服务不可用', { status: 503 }));
+  await click('安全导出 JSON');
+  assert.equal(downloads.length, 1);
+  assert.match(document.querySelector('[role=alert]').textContent, /安全导出失败/);
+  assert.equal(document.querySelector('[role=status]'), null);
+});
+
+test('路由规则增删后仍使用唯一标识，已连接的出口需先断开连线', async (t) => {
+  const panel = mount(t, {
+    node: nodeOf('router'),
+    edges: [{ source: 'step_router', source_handle: 'one', target: 'step_merge' }],
+  });
+  await panel.render();
+  for (const action of ['添加规则', '添加规则', '删除分支 2', '添加规则']) {
+    await click(action);
+    await panel.render({ node: panel.updatedNode() });
+  }
+  const routes = panel.updatedNode().config.routes;
+  assert.deepEqual(routes.map((r) => r.target_handle), ['one', 'branch_3', 'branch_4']);
+  assert.equal(document.querySelector('input[aria-label="分支 1 的标识"]').disabled, true);
+  assert.equal(button('删除分支 1').disabled, true);
+  await edit('input[aria-label="分支 2 的标识"]', 'one');
+  assert.equal(panel.updatedNode().config.routes[1].target_handle, 'branch_3');
+  assert.match(document.querySelector('[role=alert]').textContent, /不重复/);
+  await edit('input[aria-label="分支 2 的标识"]', 'release');
+  assert.equal(panel.updatedNode().config.routes[1].target_handle, 'release');
+  await panel.render({ node: panel.updatedNode(), edges: [] });
+  assert.equal(button('删除分支 1').disabled, false);
+});
+
 test('Git Worktree 沙盒审核展示 Diff 并支持应用或拒绝回滚', async (t) => {
   let decision;
   const panel = mount(t, { onResumeHitl: (...args) => { decision = args; } });
@@ -490,6 +545,32 @@ test('人工审核支持附带批注放行与定点打回指定上游节点', as
   await edit('select[aria-label="定点打回目标节点"]', 'step_input');
   await click('打回上游');
   assert.deepEqual(decision, ['step_human_checkpoint', 'reject_and_revise', undefined, '请补充边界测试', 'step_input']);
+  await panel.render({
+    activeRunId: 'run2',
+    reviewGraph: { nodes, edges: [{ source: 'step_merge', target: 'step_human_checkpoint' }] },
+  });
+  assert.ok(document.querySelector('#hitl-reject-target option[value=step_merge]'));
+  assert.equal(document.querySelector('#hitl-reject-target option[value=step_input]'), null);
+  await click('打回上游');
+  assert.equal(decision[4], null);
+});
+
+test('子流审核不向子流传递父图的上游节点 ID', async (t) => {
+  let decision;
+  const panel = mount(t, {
+    node: nodeOf('subflow'),
+    edges: [{ source: 'step_input', target: 'step_subflow' }],
+    onResumeHitl: (...args) => { decision = args; },
+    runState: {
+      status: 'waiting_human',
+      output: { content: '初稿', structured_data: { waiting_node_id: 'inner' } },
+    },
+  });
+  await panel.render();
+  assert.equal(document.querySelector('#hitl-reject-target'), null);
+  await edit('input[aria-label="打回修订意见"]', '补充测试');
+  await click('打回上游');
+  assert.deepEqual(decision, ['step_subflow', 'reject_and_revise', undefined, '补充测试', null]);
 });
 
 test('预算熔断挂起时允许追加预算继续或停止运行', async (t) => {
@@ -511,6 +592,10 @@ test('预算熔断挂起时允许追加预算继续或停止运行', async (t) =
     },
   });
   assert.match(document.body.textContent, /预算熔断已挂起/);
+  await edit('#budget-bump-input', '');
+  assert.equal(button('提高预算并继续').disabled, true);
+  await edit('#budget-bump-input', '-1');
+  assert.equal(button('提高预算并继续').disabled, true);
   await edit('#budget-bump-input', '3.5');
   await click('提高预算并继续');
   assert.deepEqual(decision, ['step_llm_expert', 'approve', undefined, undefined, null, 3.5]);

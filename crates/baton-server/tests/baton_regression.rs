@@ -100,6 +100,32 @@ mod regression {
     }
 
     #[tokio::test]
+    async fn draft_export_sanitizes_unsaved_edits_without_overwriting_the_saved_graph() {
+        let s = state();
+        let mut wf = graph("draft", vec![input("text", "saved")], &[]);
+        s.store.upsert_workflow(&wf).unwrap();
+        wf.nodes[0].config.input_text = "unsaved sk-proj-abcdefghijklmnopqrstuvwxyz".into();
+
+        let response = export_workflow_draft(
+            Path(wf.id.clone()),
+            Query(ExportWorkflowQuery::default()),
+            Json(wf.clone()),
+        ).await;
+        let exported = body(response).await;
+        assert_eq!(exported["workflow"]["nodes"][0]["config"]["input_text"], "unsaved ${OPENAI_API_KEY}");
+        assert_eq!(exported["report"]["redacted_secrets"], 1);
+        let saved = s.store.get_workflow(&wf.id).unwrap().unwrap();
+        assert_eq!(saved.nodes[0].config.input_text, "saved");
+
+        let mismatch = export_workflow_draft(
+            Path("another-id".into()),
+            Query(ExportWorkflowQuery::default()),
+            Json(wf),
+        ).await;
+        assert_eq!(mismatch.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
     async fn b01_low_score_needs_revision_or_review() {
         let s = state();
         let g = graph(

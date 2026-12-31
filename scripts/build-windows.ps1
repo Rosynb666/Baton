@@ -118,13 +118,19 @@ try {
             foreach ($SubDir in @("bin", "qa", "web")) {
                 [IO.Directory]::CreateDirectory((Join-Path $StageDir $SubDir)) | Out-Null
             }
-            foreach ($File in @(
+            $Checksums = foreach ($File in @(
                 "bin\baton.exe", "bin\typescript.cjs", "bin\TypeScript-LICENSE.txt", "bin\TypeScript-NOTICES.txt",
-                "start.bat", "start.ps1", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "NOTICE.txt", "THIRD_PARTY_RUST.txt",
+                "start.bat", "start.ps1", "README.md", "README_EN.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "NOTICE.txt", "THIRD_PARTY_RUST.txt",
                 "web\THIRD_PARTY_NOTICES.txt", "qa\smoke.py", "qa\README.md"
             )) {
-                Copy-Item -LiteralPath (Join-Path $RootDir $File) -Destination (Join-Path $StageDir $File)
+                $Dest = Join-Path $StageDir $File
+                Copy-Item -LiteralPath (Join-Path $RootDir $File) -Destination $Dest
+                $Hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Dest).Hash.ToLowerInvariant()
+                $Hash + "  " + $File.Replace("\", "/")
             }
+            [IO.File]::WriteAllText(
+                (Join-Path $StageDir "SHA256SUMS.txt"), ($Checksums -join "`n") + "`n", [Text.Encoding]::ASCII
+            )
             [IO.Compression.ZipFile]::CreateFromDirectory(
                 $StageDir, $Candidate, [IO.Compression.CompressionLevel]::Optimal, $true
             )
@@ -134,6 +140,8 @@ try {
                 Invoke-Smoke (Join-Path $Extracted $PkgName)
             }
             [IO.File]::Copy($Candidate, $ZipPath, $true)
+            $ZipHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $ZipPath).Hash.ToLowerInvariant()
+            [IO.File]::WriteAllText("$ZipPath.sha256", "$ZipHash  $PkgName.zip`n", [Text.Encoding]::ASCII)
             Write-Host "[完成] $ZipPath" -ForegroundColor Green
         } finally {
             if (Test-Path -LiteralPath $WorkDir) {

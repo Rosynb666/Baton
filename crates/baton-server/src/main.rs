@@ -209,7 +209,11 @@ async fn main() -> anyhow::Result<()> {
             host,
             web_dist,
             open_browser,
-        } => run_server(store, host, port, web_dist, open_browser).await,
+        } => {
+            #[cfg(unix)]
+            eprintln!("[Baton] 数据文件: {}", cli.db.display());
+            run_server(store, host, port, web_dist, open_browser).await
+        }
         Commands::List => cmd_list(&store),
         Commands::Export {
             workflow_id,
@@ -387,11 +391,6 @@ fn lock_execution_db(path: &std::path::Path) -> anyhow::Result<std::fs::File> {
 
 fn open_workbench(addr: SocketAddr) {
     let url = format!("http://{addr}");
-    #[cfg(target_os = "linux")]
-    if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
-        eprintln!("[Baton] 无头/远程环境已就绪，请在浏览器访问: {url}");
-        return;
-    }
     #[cfg(target_os = "windows")]
     let mut opener = {
         let mut cmd = tokio::process::Command::new("cmd.exe");
@@ -424,7 +423,8 @@ async fn run_server(
 ) -> anyhow::Result<()> {
     let ip: IpAddr = host.parse()?;
     let listener = tokio::net::TcpListener::bind(SocketAddr::new(ip, port)).await?;
-    let mut addr = listener.local_addr()?;
+    let bound_addr = listener.local_addr()?;
+    let mut addr = bound_addr;
     if addr.ip().is_unspecified() {
         addr.set_ip(if addr.is_ipv4() { IpAddr::from([127, 0, 0, 1]) } else { IpAddr::from(std::net::Ipv6Addr::LOCALHOST) });
     }
@@ -466,7 +466,10 @@ async fn run_server(
             "/workflows/{id}",
             get(get_workflow).put(update_workflow).delete(delete_workflow),
         )
-        .route("/workflows/{id}/export", get(export_workflow_safe))
+        .route(
+            "/workflows/{id}/export",
+            get(export_workflow_safe).post(export_workflow_draft),
+        )
         .route("/workflows/{id}/apply-profile", post(apply_profile_to_workflow))
         .route("/workflows/{id}/launch-agent", post(launch_agent_for_workflow))
         .route("/workflows/{id}/runs", get(list_workflow_runs).post(start_run))
@@ -501,8 +504,16 @@ async fn run_server(
         tracing::info!("Serving Canvas Studio from single-binary embedded assets");
     }
 
-    tracing::info!("Baton server listening on http://{addr}");
-    if open_browser && std::env::var("BATON_NO_BROWSER").as_deref() != Ok("1") {
+    // Report the actual socket, even for port 0, wildcard binds, or disabled logging.
+    eprintln!("Baton server listening on http://{addr} (监听 {bound_addr})");
+    let has_env = |key: &str| std::env::var_os(key).is_some_and(|value| !value.is_empty());
+    let headless = cfg!(target_os = "linux") && !has_env("DISPLAY") && !has_env("WAYLAND_DISPLAY");
+    if headless || has_env("SSH_CONNECTION") || has_env("SSH_TTY") {
+        eprintln!("[Baton] 远程访问可使用 SSH 端口转发 ssh -L {}:{addr} <host>", addr.port());
+    }
+    #[cfg(unix)]
+    eprintln!("[Baton] 按 Ctrl+C 停止服务");
+    if open_browser && !headless && std::env::var("BATON_NO_BROWSER").as_deref() != Ok("1") {
         open_workbench(addr);
     }
     axum::serve(listener, app).await?;
@@ -832,6 +843,24 @@ async fn export_workflow_safe(
         Json(SafeExportWorkflowResponse { workflow, report }),
     )
         .into_response()
+}
+
+// Export the current canvas, including unsaved edits, without changing the stored workflow.
+async fn export_workflow_draft(
+    Path(id): Path<String>,
+    Query(query): Query<ExportWorkflowQuery>,
+    Json(wf): Json<WorkflowGraph>,
+) -> Response {
+    if id != wf.id {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Workflow ID does not match the draft" })),
+        )
+            .into_response();
+    }
+    let (workflow, report) =
+        baton_providers::secrets::sanitize_workflow_for_export(&wf, query.workspace.as_deref());
+    Json(SafeExportWorkflowResponse { workflow, report }).into_response()
 }
 
 async fn apply_profile_to_workflow(

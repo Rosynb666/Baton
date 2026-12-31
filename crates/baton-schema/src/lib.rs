@@ -483,6 +483,9 @@ pub struct GitSandboxDiff {
     pub diff_stat: String,
     #[serde(default)]
     pub unified_diff: String,
+    /// Hash of the complete patch, including binary data and truncated text.
+    #[serde(default)]
+    pub patch_hash: String,
     /// `"pending"` | `"applied"` | `"discarded"`
     pub status: String,
     #[serde(default)]

@@ -211,6 +211,7 @@ export interface GitSandboxDiff {
   base_commit: string;
   changed_files: string[];
   diff_stat: string;
+  patch_hash?: string;
   unified_diff: string;
   status: 'pending' | 'applied' | 'discarded' | string;
   workspace_was_dirty?: boolean;

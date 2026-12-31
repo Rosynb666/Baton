@@ -5,15 +5,15 @@
   "eventsource-stream",
   "futures",
 + "http",
+  "regex",
   "reqwest",
   "serde",
-  "serde_json",
 --- a/crates/baton-engine/src/lib.rs
 +++ b/crates/baton-engine/src/lib.rs
-@@ -2051,4 +2051,91 @@
-         let _ = cancel_trigger.await;
-         assert_eq!(cancelled.status, RunStatus::Cancelled);
-     }
+@@ -2912,6 +2912,94 @@
+ #[cfg(test)]
+ mod tests {
+     use super::*;
 +    fn probe_graph(items: &[(&str, &str, Option<&str>)]) -> WorkflowGraph {
 +        let mut g = WorkflowGraph {
 +            id: "probe".into(), name: "probe".into(), description: String::new(),
@@ -42,7 +42,7 @@
 +            });
 +            g.edges.push(WorkflowEdge {
 +                id: format!("edge_{source}"), source: source.into(), target: model.into(),
-+                source_handle: None, target_handle: None, label: None, is_feedback: false,
++                source_handle: None, target_handle: None, label: None, is_feedback: false, condition: None,
 +            });
 +        }
 +        g
@@ -101,10 +101,13 @@
 +        }
 +        assert_eq!(actual, vec![(RunStatus::Failed, NodeRunStatus::Failed, 0); 2]);
 +    }
- }
++
+     use baton_schema::{NodeConfig, Position, ProviderKind, SandboxMode, WorkflowEdge};
+     use std::sync::Mutex;
+     use std::time::Duration;
 --- a/crates/baton-providers/Cargo.toml
 +++ b/crates/baton-providers/Cargo.toml
-@@ -13,3 +13,5 @@
+@@ -15,3 +15,5 @@
  serde_json.workspace = true
  tokio.workspace = true
  tracing.workspace = true
@@ -112,7 +115,7 @@
 +http = "1"
 --- a/crates/baton-providers/src/lib.rs
 +++ b/crates/baton-providers/src/lib.rs
-@@ -506,11 +506,27 @@
+@@ -565,11 +565,27 @@
              builder = builder.header(k, v);
          }
  
@@ -145,7 +148,7 @@
          let status = resp.status();
          if !status.is_success() {
              let err_text = resp.text().await.unwrap_or_default();
-@@ -1251,3 +1267,5 @@
+@@ -1961,3 +1977,5 @@
      (prompt_tokens as f64 / 1_000_000.0) * in_per_m
          + (completion_tokens as f64 / 1_000_000.0) * out_per_m
  }
