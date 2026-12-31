@@ -445,7 +445,11 @@ fn default_providers() -> Vec<ProviderConfig> {
             name: "中转站 (One-API / New-API / OpenRouter)".into(),
             kind: ProviderKind::OpenaiCompatible,
             base_url: "https://api.openai.com/v1".into(),
-            api_key: std::env::var("OPENAI_API_KEY").unwrap_or_default(),
+            api_key: if std::env::var("OPENAI_API_KEY").is_ok_and(|v| !v.trim().is_empty()) {
+                "${OPENAI_API_KEY}".into()
+            } else {
+                String::new()
+            },
             default_models: vec![
                 "claude-opus-5.6".into(),
                 "claude-opus-5.5".into(),
@@ -466,7 +470,11 @@ fn default_providers() -> Vec<ProviderConfig> {
             name: "Anthropic 官方原生 API (Claude)".into(),
             kind: ProviderKind::Anthropic,
             base_url: "https://api.anthropic.com/v1".into(),
-            api_key: std::env::var("ANTHROPIC_API_KEY").unwrap_or_default(),
+            api_key: if std::env::var("ANTHROPIC_API_KEY").is_ok_and(|v| !v.trim().is_empty()) {
+                "${ANTHROPIC_API_KEY}".into()
+            } else {
+                String::new()
+            },
             default_models: vec![
                 "claude-opus-5.6".into(),
                 "claude-opus-5.5".into(),
@@ -482,7 +490,11 @@ fn default_providers() -> Vec<ProviderConfig> {
             name: "Google Gemini 官方原生 API".into(),
             kind: ProviderKind::Gemini,
             base_url: "https://generativelanguage.googleapis.com/v1beta".into(),
-            api_key: std::env::var("GEMINI_API_KEY").unwrap_or_default(),
+            api_key: if std::env::var("GEMINI_API_KEY").is_ok_and(|v| !v.trim().is_empty()) {
+                "${GEMINI_API_KEY}".into()
+            } else {
+                String::new()
+            },
             default_models: vec!["gemini-neon".into(), "gemini-carbon".into()],
             extra_headers: HashMap::new(),
             cli_command: None,

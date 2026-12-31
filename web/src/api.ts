@@ -15,6 +15,7 @@ import type {
   ProviderConfig,
   ProviderTestResponse,
   RunEvent,
+  SafeExportWorkflowResponse,
   StartRunRequest,
   WorkflowGraph,
   WorkflowRun,
@@ -164,6 +165,15 @@ export const api = {
     }),
   deleteWorkflow: (id: string) =>
     request<void>(`/api/workflows/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  exportWorkflow: (id: string, opts?: { workspace?: string; raw?: boolean }) => {
+    const params = new URLSearchParams();
+    if (opts?.workspace) params.set('workspace', opts.workspace);
+    if (opts?.raw) params.set('raw', 'true');
+    const qs = params.toString();
+    return request<SafeExportWorkflowResponse>(
+      `/api/workflows/${encodeURIComponent(id)}/export${qs ? `?${qs}` : ''}`
+    );
+  },
 
   listRuns: (workflowId: string) =>
     request<WorkflowRun[]>(`/api/workflows/${encodeURIComponent(workflowId)}/runs`),

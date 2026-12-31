@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { Copy, Download, Plus, Save, Trash2, Upload } from 'lucide-react';
+import { Copy, Download, Plus, Save, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import { api } from '../api';
 import type { WorkflowGraph } from '../types';
 import { BatonModal } from './BatonModal';
 
@@ -28,6 +29,7 @@ export const WorkflowManagerModal: React.FC<WorkflowManagerModalProps> = ({
   const [description, setDescription] = useState(workflow.description ?? '');
   const [budget, setBudget] = useState(String(workflow.max_budget_usd));
   const [err, setErr] = useState<string | null>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -47,14 +49,38 @@ export const WorkflowManagerModal: React.FC<WorkflowManagerModalProps> = ({
     }
   };
 
-  const handleExport = () => {
-    const blob = new Blob([JSON.stringify(workflow, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${workflow.id}.baton.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const handleExport = async () => {
+    if (busy) return;
+    setBusy(true);
+    setErr(null);
+    setExportNotice(null);
+    try {
+      let exportedGraph = workflow;
+      let notice = '已通过安全导出校验，未检测到明文密钥或本机绝对路径。';
+      try {
+        const res = await api.exportWorkflow(workflow.id);
+        exportedGraph = res.workflow;
+        const { redacted_secrets, normalized_paths } = res.report;
+        if (redacted_secrets > 0 || normalized_paths > 0) {
+          notice = `安全导出完成：已自动脱敏 ${redacted_secrets} 处敏感凭证，并将 ${normalized_paths} 处本机路径规范化为 \${WORKSPACE}。`;
+        }
+      } catch {
+        // Fallback when exporting an unsaved workflow draft directly from canvas.
+        notice = '已导出当前画布 JSON（建议先保存以启用服务端凭证脱敏扫描）。';
+      }
+      const blob = new Blob([JSON.stringify(exportedGraph, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${workflow.id}.baton.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setExportNotice(notice);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -103,9 +129,9 @@ export const WorkflowManagerModal: React.FC<WorkflowManagerModalProps> = ({
                 <Upload size={16} strokeWidth={1.5} />
                 导入 JSON
               </button>
-              <button className="btn" disabled={busy} onClick={handleExport}>
+              <button className="btn" disabled={busy} onClick={() => void handleExport()}>
                 <Download size={16} strokeWidth={1.5} />
-                导出 JSON
+                安全导出 JSON
               </button>
               <input
                 ref={fileRef}
@@ -157,6 +183,12 @@ export const WorkflowManagerModal: React.FC<WorkflowManagerModalProps> = ({
               )}
             </div>
           </>
+        )}
+        {exportNotice && (
+          <div role="status" className="callout callout-ok" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <ShieldCheck size={16} strokeWidth={1.5} />
+            <span>{exportNotice}</span>
+          </div>
         )}
         {err && (
           <div role="alert" className="callout callout-danger">

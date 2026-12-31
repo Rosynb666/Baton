@@ -847,3 +847,19 @@ pub struct ExportRunBundleResponse {
     pub markdown_report: String,
     pub extracted_files: Vec<ExtractedCodeFile>,
 }
+
+/// Audit summary emitted when exporting a workflow template with secret redaction and path normalization.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ExportSanitizationReport {
+    pub redacted_secrets: usize,
+    pub normalized_paths: usize,
+    #[serde(default)]
+    pub findings: Vec<String>,
+}
+
+/// Response from safe workflow template export (`GET /api/workflows/{id}/export`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SafeExportWorkflowResponse {
+    pub workflow: WorkflowGraph,
+    pub report: ExportSanitizationReport,
+}

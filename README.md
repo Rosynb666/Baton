@@ -77,17 +77,18 @@
 
 ## 下载与启动
 
-| 平台 | 便携包（v0.4.1） | 解压到可写目录后 |
+| 平台 | 便携包（v0.4.1 / CI 预编译） | 解压到可写目录后 |
 | :--- | :--- | :--- |
 | **Windows 10 / 11** · `x64` | [下载 Windows ZIP](https://github.com/Rosynb666/Baton/releases/download/v0.4.1/baton-v0.4.1-windows-x86_64-release.zip) | 双击 `start.bat`，或在 PowerShell 运行 `.\start.ps1` |
 | **macOS** · `Apple Silicon` | [下载 macOS ZIP](https://github.com/Rosynb666/Baton/releases/download/v0.4.1/baton-v0.4.1-macos-arm64-release.zip) | 在终端进入解压后的目录，运行 `./start.sh` |
-| **Linux** · `x64 / arm64` | [从源码构建](#从源码构建) | 构建后运行 `./target/release/baton serve --port 3840` |
+| **Linux** · `x64 / arm64` | [Releases / CI 便携包 (`tar.gz`)](https://github.com/Rosynb666/Baton/releases)（`musl` 静态 / `ubuntu-22.04` 兼容） | `tar -xzf baton-*-linux-*.tar.gz` 后进入目录运行 `./start.sh` |
 
-启动后浏览器会自动打开 **[http://127.0.0.1:3840](http://127.0.0.1:3840/)**。使用期间保持终端窗口开启，按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 停止服务。若端口被占用，可指定新端口：
+启动后浏览器会自动打开 **[http://127.0.0.1:3840](http://127.0.0.1:3840/)**；在 WSL2 / SSH 远程开发机等无头环境下，若无法拉起浏览器将自动静默降级为在终端打印访问地址。使用期间保持终端窗口开启，按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 停止服务。若需自定义监听地址或端口（便于 SSH 转发）：
 
 ```bash
-# macOS / Linux
+# macOS / Linux（支持自定义端口与监听地址）
 PORT=3841 ./start.sh
+HOST=0.0.0.0 PORT=3840 BATON_NO_BROWSER=1 ./start.sh
 
 # Windows PowerShell
 .\start.ps1 -Port 3841
@@ -297,7 +298,10 @@ CLI 的模型记录区分「已请求的模型」与「工具自行选择的模�
 ## 数据与执行环境
 
 - **数据存储**：默认目录为 `data/`，数据库文件为 `data/baton.db`，可通过 `BATON_DB_PATH` 或 `--db` 覆盖。请勿让两个 Baton 进程同时读写同一份数据库。
-- **隐私与密钥**：首次初始化可能读取环境变量中的模型配置；数据库可能包含接入源密钥、任务输入与执行记录。请勿将数据库、附件、导出包或含敏感信息的截图提交到公开仓库。
+- **凭证隔离与密钥安全**：
+  - 接入源 API Key 与节点配置支持 `${ENV_VAR}` 环境变量占位符（如 `${OPENAI_API_KEY}`、`${WORKSPACE}`），仅在运行时解析，不以明文落入工作流定义与运行快照。
+  - 界面保存明文 API Key 时，优先写入系统钥匙串（macOS Keychain / Windows Credential Manager / Linux Secret Service），SQLite 仅保存 `keychain://baton/<provider_id>` 引用；无头环境不可用时自动降级并提示改用 `${ENV_VAR}`。
+  - 导出工作流（界面「安全导出 JSON」或 `baton export`）默认自动扫描并脱敏泄露的 API Key / Token / 私钥，并将本机绝对路径规范化为 `${WORKSPACE}` 相对变量，方便安全分享模板。
 - **本地运行依赖**：Python、Node、Rust 与本机 Agent 节点依赖宿主机已安装的对应工具链；TS / TSX 节点执行语法校验而非项目级类型检查，JavaScript 片段会在本机执行。便携包请保留同目录下的 `bin/typescript.cjs` 与授权文件。
 
 > [!CAUTION]

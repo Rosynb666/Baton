@@ -27,12 +27,19 @@ jobs:
           - os: windows-latest
             label: windows-x86_64
             archive: zip
+            musl_target: ""
           - os: macos-latest
             label: macos-arm64
             archive: tar.gz
-          - os: ubuntu-latest
+            musl_target: ""
+          - os: ubuntu-22.04
             label: linux-x86_64
             archive: tar.gz
+            musl_target: x86_64-unknown-linux-musl
+          - os: ubuntu-24.04-arm
+            label: linux-arm64
+            archive: tar.gz
+            musl_target: aarch64-unknown-linux-musl
 
     steps:
       - name: Checkout repository
@@ -55,8 +62,17 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install Linux static musl build tools
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.musl_target }}
 
       - name: Rust cargo cache
         uses: Swatinem/rust-cache@v2
@@ -79,6 +95,7 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
+          set -euo pipefail
           cargo test --workspace --locked
           touch crates/baton-server/src/main.rs
           sep=$'\037'
@@ -90,37 +107,71 @@ jobs:
           for mapping in "$HOME=/build" "${CARGO_HOME:-$HOME/.cargo}=/cargo" "$PWD=/baton"; do
             flags+="${flags:+$sep}--remap-path-prefix=$mapping"
           done
-          export CARGO_ENCODED_RUSTFLAGS="$flags"
-          cargo build --release --locked --bin baton
+
+          MUSL_TARGET="${{ matrix.musl_target }}"
+          BUILT_BIN=""
+          if [[ -n "$MUSL_TARGET" ]]; then
+            echo "Attempting static Linux musl build for $MUSL_TARGET..."
+            musl_flags="$flags${flags:+$sep}-C${sep}target-feature=+crt-static"
+            cc_env="CC_${MUSL_TARGET//-/_}"
+            if env "$cc_env=musl-gcc" CARGO_ENCODED_RUSTFLAGS="$musl_flags" \
+              cargo build --release --locked --target "$MUSL_TARGET" --bin baton; then
+              BUILT_BIN="target/$MUSL_TARGET/release/baton"
+              echo "Static musl binary built successfully: $BUILT_BIN"
+            else
+              echo "::warning::Static musl build failed for $MUSL_TARGET; falling back to native Linux build."
+            fi
+          fi
+
+          if [[ -z "$BUILT_BIN" ]]; then
+            CARGO_ENCODED_RUSTFLAGS="$flags" cargo build --release --locked --bin baton
+            BUILT_BIN="target/release/baton"
+          fi
+
           mkdir -p bin
-          cp target/release/baton bin/baton
+          cp "$BUILT_BIN" bin/baton
           cp web/node_modules/typescript/lib/typescript.js bin/typescript.cjs
           cp web/node_modules/typescript/LICENSE.txt bin/TypeScript-LICENSE.txt
           cp web/node_modules/typescript/ThirdPartyNoticeText.txt bin/TypeScript-NOTICES.txt
-          chmod +x start.sh bin/baton
+          # Guarantee LF line endings and executable permissions for portable Unix bundles.
+          python3 -c "from pathlib import Path; p=Path('start.sh'); p.write_bytes(p.read_bytes().replace(b'\r\n', b'\n'))"
+          chmod 0755 start.sh bin/baton
+          if command -v file >/dev/null 2>&1; then
+            file bin/baton
+          fi
           python qa/smoke.py
 
       - name: Package and verify extracted Unix archive
         if: runner.os != 'Windows'
         shell: bash
         run: |
+          set -euo pipefail
           PKG="baton-v${BATON_VERSION}-${{ matrix.label }}"
           STAGE="$(mktemp -d)"
+          trap 'rm -rf "$STAGE"' EXIT
           mkdir -p dist "$STAGE/$PKG/bin" "$STAGE/$PKG/web" "$STAGE/$PKG/qa"
           cp bin/baton bin/typescript.cjs bin/TypeScript-LICENSE.txt bin/TypeScript-NOTICES.txt "$STAGE/$PKG/bin/"
-          cp start.sh README.md CHANGELOG.md CONTRIBUTING.md LICENSE NOTICE.txt THIRD_PARTY_RUST.txt "$STAGE/$PKG/"
+          cp start.sh README.md README_EN.md CHANGELOG.md CONTRIBUTING.md LICENSE NOTICE.txt THIRD_PARTY_RUST.txt "$STAGE/$PKG/"
           cp web/THIRD_PARTY_NOTICES.txt "$STAGE/$PKG/web/"
           cp qa/smoke.py qa/README.md "$STAGE/$PKG/qa/"
+          chmod 0755 "$STAGE/$PKG/start.sh" "$STAGE/$PKG/bin/baton"
+          (cd "$STAGE/$PKG" && find . -type f ! -name SHA256SUMS.txt | sort | sed 's|^\./||' | xargs sha256sum > SHA256SUMS.txt)
           tar -czf "dist/$PKG.tar.gz" -C "$STAGE" "$PKG"
+          sha256sum "dist/$PKG.tar.gz" > "dist/$PKG.tar.gz.sha256"
           mkdir "$STAGE/verify package"
           tar -xzf "dist/$PKG.tar.gz" -C "$STAGE/verify package"
+          test -x "$STAGE/verify package/$PKG/start.sh"
+          test -x "$STAGE/verify package/$PKG/bin/baton"
+          python3 -c "from pathlib import Path; assert b'\r\n' not in Path('$STAGE/verify package/$PKG/start.sh').read_bytes()"
           python "$STAGE/verify package/$PKG/qa/smoke.py"
 
       - name: Upload verified build artifact
         uses: actions/upload-artifact@v4
         with:
           name: baton-${{ matrix.label }}
-          path: dist/baton-v${{ env.BATON_VERSION }}-${{ matrix.label }}.${{ matrix.archive }}
+          path: |
+            dist/baton-v${{ env.BATON_VERSION }}-${{ matrix.label }}.${{ matrix.archive }}
+            dist/baton-v${{ env.BATON_VERSION }}-${{ matrix.label }}.${{ matrix.archive }}.sha256
           if-no-files-found: error
 
   publish-release:
@@ -129,13 +180,20 @@ jobs:
       contents: write
     needs: build-and-test
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - name: Download all platform artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
+
+      - name: Consolidate SHA256SUMS
+        shell: bash
+        run: |
+          cd release-assets
+          sha256sum *.zip *.tar.gz > SHA256SUMS.txt
+          rm -f *.sha256
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

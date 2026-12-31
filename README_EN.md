@@ -77,17 +77,18 @@
 
 ## Download & Quick Start
 
-| Platform | Portable Bundle (`v0.4.1`) | After extracting to a writable folder |
+| Platform | Portable Bundle (`v0.4.1` / CI Prebuilt) | After extracting to a writable folder |
 | :--- | :--- | :--- |
 | **Windows 10 / 11** · `x64` | [Download Windows ZIP](https://github.com/Rosynb666/Baton/releases/download/v0.4.1/baton-v0.4.1-windows-x86_64-release.zip) | Double-click `start.bat`, or run `.\start.ps1` in PowerShell |
 | **macOS** · `Apple Silicon` | [Download macOS ZIP](https://github.com/Rosynb666/Baton/releases/download/v0.4.1/baton-v0.4.1-macos-arm64-release.zip) | `cd` into the extracted directory and run `./start.sh` |
-| **Linux** · `x64 / arm64` | [Build from source](#build-from-source) | Run `./target/release/baton serve --port 3840` |
+| **Linux** · `x64 / arm64` | [Releases / CI Portable (`tar.gz`)](https://github.com/Rosynb666/Baton/releases) (`musl` static / `ubuntu-22.04`) | `tar -xzf baton-*-linux-*.tar.gz`, then `cd` in and run `./start.sh` |
 
-Your browser opens the local studio automatically at **[http://127.0.0.1:3840](http://127.0.0.1:3840/)**. Keep the terminal window open while using Baton and press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop. To use a custom port:
+Your browser opens the local studio automatically at **[http://127.0.0.1:3840](http://127.0.0.1:3840/)**. On headless Linux, WSL2, or SSH dev boxes, failed browser launch degrades silently to printing the access URL in the terminal. Keep the terminal open while using Baton and press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop. Custom host/port for SSH forwarding:
 
 ```bash
-# macOS / Linux
+# macOS / Linux (custom host & port)
 PORT=3841 ./start.sh
+HOST=0.0.0.0 PORT=3840 BATON_NO_BROWSER=1 ./start.sh
 
 # Windows PowerShell
 .\start.ps1 -Port 3841
@@ -294,7 +295,10 @@ CLI model logs separate *requested* models from tool-selected models. Always con
 ## Data & Runtime Environment
 
 - **Local Storage**: Data lives in `data/baton.db` by default (configurable via `BATON_DB_PATH` or `--db`). Never run two Baton processes against the same SQLite database simultaneously.
-- **Credentials & Privacy**: Initial setup may read provider settings from environment variables. Databases can store API keys, task inputs, and execution logs — never commit `data/`, attachments, or sensitive screenshots to public repos.
+- **Credential Isolation & Safe Export**:
+  - Provider API keys and node configurations support `${ENV_VAR}` placeholders (e.g. `${OPENAI_API_KEY}`, `${WORKSPACE}`), resolved only at runtime and never written in plaintext into workflow definitions or run snapshots.
+  - Plaintext API keys saved in the UI are stored preferentially in the OS keychain (macOS Keychain / Windows Credential Manager / Linux Secret Service) and referenced in SQLite as `keychain://baton/<provider_id>`, with graceful fallback on headless hosts.
+  - Exporting a workflow (via UI **Safe Export JSON** or `baton export`) automatically scans and redacts leaked credentials and normalizes host absolute paths into `${WORKSPACE}` relative variables for safe template sharing.
 - **Host Toolchains**: Python, Node, Rust, and external agent nodes require the corresponding host tools. TS/TSX nodes perform syntax validation rather than full project type-checking; JS snippets execute locally. Keep `bin/typescript.cjs` and license files alongside portable binaries.
 
 > [!CAUTION]

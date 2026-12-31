@@ -1,3 +1,5 @@
+pub mod secrets;
+
 use anyhow::{anyhow, Context, Result};
 use eventsource_stream::Eventsource;
 use futures::StreamExt;
@@ -62,6 +64,18 @@ impl ModelGateway {
     /// Test provider connectivity, measure latency, and auto-discover live `/models`.
     pub async fn test_provider(&self, provider: &ProviderConfig) -> ProviderTestResponse {
         let start = Instant::now();
+        let resolved_provider = match secrets::resolve_provider_runtime(provider) {
+            Ok(p) => p,
+            Err(e) => {
+                return ProviderTestResponse {
+                    ok: false,
+                    latency_ms: start.elapsed().as_millis() as u64,
+                    discovered_models: vec![],
+                    message: e.to_string(),
+                };
+            }
+        };
+        let provider = &resolved_provider;
         match provider.kind {
             ProviderKind::Mock => ProviderTestResponse {
                 ok: true,
@@ -335,6 +349,8 @@ impl ModelGateway {
         deltas: &mut OutputDeltas,
     ) -> Result<CompletionResponse> {
         let start = Instant::now();
+        let resolved_provider = secrets::resolve_provider_runtime(provider)?;
+        let provider = &resolved_provider;
         let (content, prompt_tokens, completion_tokens) = match provider.kind {
             ProviderKind::Mock => self.call_mock(req, deltas).await?,
             ProviderKind::OpenaiCompatible => {

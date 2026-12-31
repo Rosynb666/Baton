@@ -1283,12 +1283,22 @@ impl HarnessEngine {
             }
             NodeKind::CodeSandbox => {
                 let input_text = combine_parent_text(direct_parent_ids, upstream_artifacts);
+                let resolved_cmd = node
+                    .config
+                    .sandbox_command
+                    .as_deref()
+                    .map(baton_providers::secrets::resolve_env_placeholders);
+                let resolved_workdir = node
+                    .config
+                    .sandbox_workdir
+                    .as_deref()
+                    .map(baton_providers::secrets::resolve_env_placeholders);
                 let res = run_sandbox_extended(
                     &node.config.sandbox_mode,
                     &input_text,
                     &node.config.code_template,
-                    node.config.sandbox_command.as_deref(),
-                    node.config.sandbox_workdir.as_deref(),
+                    resolved_cmd.as_deref(),
+                    resolved_workdir.as_deref(),
                     node.config.timeout_secs.unwrap_or(20),
                 )
                 .await?;
@@ -1318,14 +1328,35 @@ impl HarnessEngine {
             }
             NodeKind::ToolCall => {
                 let input_text = combine_parent_text(direct_parent_ids, upstream_artifacts);
+                let resolved_endpoint = node
+                    .config
+                    .tool_endpoint
+                    .as_deref()
+                    .map(baton_providers::secrets::resolve_env_placeholders);
+                let resolved_args = node
+                    .config
+                    .tool_args_json
+                    .as_deref()
+                    .map(baton_providers::secrets::resolve_env_placeholders);
+                let resolved_mcp_cmd = node
+                    .config
+                    .mcp_command
+                    .as_deref()
+                    .map(baton_providers::secrets::resolve_env_placeholders);
+                let resolved_mcp_args: Vec<String> = node
+                    .config
+                    .mcp_args
+                    .iter()
+                    .map(|a| baton_providers::secrets::resolve_env_placeholders(a))
+                    .collect();
                 let res = run_tool_call(
                     &node.config.tool_mode,
                     &input_text,
-                    node.config.tool_endpoint.as_deref(),
+                    resolved_endpoint.as_deref(),
                     node.config.tool_method.as_deref(),
-                    node.config.tool_args_json.as_deref(),
-                    node.config.mcp_command.as_deref(),
-                    &node.config.mcp_args,
+                    resolved_args.as_deref(),
+                    resolved_mcp_cmd.as_deref(),
+                    &resolved_mcp_args,
                     node.config.mcp_tool_name.as_deref(),
                     node.config.timeout_secs.unwrap_or(25),
                 )
