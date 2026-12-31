@@ -196,6 +196,33 @@ test('插入变量只替换选区，并标记新旧两个变量', async (t) => {
   );
 });
 
+test('输入法用回车确认候选词时不会插入提示词变量或提交约束', async (t) => {
+  const updates = [];
+  const panel = mount(t, { onUpdateNode: (node) => updates.push(node) });
+  await panel.render();
+  await click('在用户模板插入变量');
+  const field = [...document.querySelectorAll('textarea')].find((el) => el.getAttribute('aria-autocomplete') === 'list');
+  const legacyEnter = () => Object.assign(
+    new window.Event('keydown', { bubbles: true, cancelable: true }),
+    { key: 'Enter', keyCode: 229 },
+  );
+  await act(async () => field.dispatchEvent(legacyEnter()));
+  assert.deepEqual(updates, []);
+  assert.ok(document.querySelector('[role="option"]'));
+
+  const guardrail = 'input[placeholder="输入约束后按回车"]';
+  await edit(guardrail, '保留中文草稿');
+  await act(async () => document.querySelector(guardrail).dispatchEvent(legacyEnter()));
+  assert.equal(document.querySelector(guardrail).value, '保留中文草稿');
+  assert.deepEqual(updates, []);
+  const enter = Object.assign(new window.Event('keydown', { bubbles: true, cancelable: true }), {
+    key: 'Enter',
+  });
+  await act(async () => document.querySelector(guardrail).dispatchEvent(enter));
+  assert.equal(enter.defaultPrevented, true);
+  assert.deepEqual(updates[0].config.guardrails, ['保留中文草稿']);
+});
+
 test('放大编辑器显示当前模板，完成后关闭弹窗', async (t) => {
   const panel = mount(t);
   await panel.render();
@@ -438,6 +465,54 @@ test('桌面端可作独立专家但不用于缓存、自动审稿或模型对�
   assert.ok(document.querySelector('select[aria-label="候选 1 的接入源"] option[value=desktop]').hasAttribute('disabled'));
 });
 
+
+test('工作流名称可用回车保存，输入法确认与无效设置保留草稿', async (t) => {
+  const workflow = {
+    id: 'rename', name: '原名称', description: '说明', max_budget_usd: 1,
+    nodes: [], edges: [],
+  };
+  const renames = [];
+  let closes = 0;
+  await mountDialog(t, WorkflowManagerModal, {
+    workflow,
+    totalWorkflows: 1,
+    async onRename(...args) {
+      renames.push(args);
+    },
+    onClose() {
+      closes++;
+    },
+  });
+  const name = document.querySelector('#workflow-name');
+  const enter = async (properties = {}) => {
+    const event = new window.Event('keydown', { bubbles: true, cancelable: true });
+    Object.assign(event, { key: 'Enter', ...properties });
+    await act(async () => name.dispatchEvent(event));
+    return event;
+  };
+
+  await edit('#workflow-name', ' 审核工作流 ');
+  assert.equal((await enter({ isComposing: true })).defaultPrevented, false);
+  assert.equal((await enter({ keyCode: 229 })).defaultPrevented, false);
+  assert.deepEqual(renames, []);
+  assert.equal(name.value, ' 审核工作流 ');
+  assert.equal(name.disabled, false);
+
+  await edit('#workflow-name', '  ');
+  await enter();
+  assert.equal(name.value, '  ');
+  await edit('#workflow-name', ' 审核工作流 ');
+  await edit('#workflow-budget', '0');
+  await enter();
+  assert.deepEqual(renames, []);
+  assert.equal(closes, 0);
+  assert.equal(document.querySelector('#workflow-name'), name);
+
+  await edit('#workflow-budget', '1');
+  await enter();
+  assert.deepEqual(renames, [['审核工作流', '说明', 1]]);
+  assert.equal(closes, 1);
+});
 
 test('安全导出提交当前草稿，只下载服务端处理后的文件，失败时停止下载', async (t) => {
   const workflow = {

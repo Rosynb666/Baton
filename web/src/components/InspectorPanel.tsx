@@ -23,6 +23,7 @@ import { InspectorTextField, promptVariables, upstreamNodes } from './InspectorT
 import './inspector.css';
 import { api } from '../api';
 import { usesCliModel } from '../utils/agent';
+import { isComposingKey } from '../utils/keyboard';
 import type {
   ArenaMode,
   ContextDialect,
@@ -1520,7 +1521,8 @@ const NodePanel: React.FC<
                         value={newGuardrail}
                         onChange={(e) => setNewGuardrail(e.target.value)}
                         onKeyDown={(e) => {
-                          if (!e.nativeEvent.isComposing && e.key === 'Enter' && newGuardrail.trim()) {
+                          if (!isComposingKey(e.nativeEvent) && e.key === 'Enter' && !e.repeat && newGuardrail.trim()) {
+                            e.preventDefault();
                             updateConfig({ guardrails: [...guardrails, newGuardrail.trim()] });
                             setNewGuardrail('');
                           }
@@ -1737,7 +1739,7 @@ const NodePanel: React.FC<
                     </div>
                     {gitDiff.workspace_was_dirty && (
                       <div className="git-diff-warn">
-                        <ShieldAlert size={14} strokeWidth={1.6} /> 主工作区存在未提交改动，应用时将尝试三方合并。
+                        <ShieldAlert size={14} strokeWidth={1.6} /> 主工作区有未提交的改动。如果补丁与现有内容冲突，Baton 会保留沙盒。
                       </div>
                     )}
                     {gitDiff.changed_files.length > 0 && (
@@ -1759,10 +1761,7 @@ const NodePanel: React.FC<
                                 ? 'diff-line-del'
                                 : '';
                         return (
-                          <span key={i} className={cls}>
-                            {line}
-                            {'\n'}
-                          </span>
+                          <span key={i} className={cls}>{line}</span>
                         );
                       })}
                     </pre>

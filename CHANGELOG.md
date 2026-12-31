@@ -1,15 +1,19 @@
-# Baton Roadmap Updates (Phase 1 & Phase 2)
+# Baton v0.4.2
 
-## Phase 2 · 本地编码闭环
+本版本随便携包提供 [Git worktree 审核示例](examples/worktree-review/README.md)。示例复现运费阈值的边界错误，用固定补丁修复并复测，在画布中审阅 Diff 后应用到示例仓库。示例只需 Git 和 Python。
 
-- **Git Worktree 沙盒 + 内置 Diff 审核**：为领域模型 / 本机 Agent CLI 与工程沙盒节点新增可选的 Git 保护开关，执行前检查主工作区状态并在独立 `git worktree` 与临时分支中沙盒运行；人工审核节点直接渲染彩色 Unified Diff，支持「通过并应用到主工作区」与「拒绝并回滚」一键清理。
-- **人工审核交互升级（Resume with Feedback）**：断点暂停时支持直接微调草稿、附带自然语言批注放行（自动注入下一节点提示词上下文），以及选择任意上游节点定点打回并保留历史轮次对比。
-- **条件路由与受控自动修复循环**：路由与连线新增基于退出码（Exit Code）、正则匹配与 JSON 结构化字段的分支判断；工程沙盒支持配置失败回流目标与强制最大重试次数（Max Retries），并与单次运行预算上限（Budget Cap）组成双保险熔断——超限自动挂起转为人工审核确认。
+## 运行与审批
 
-## Phase 1 · 分发补齐与安全底座
+- 编辑工作流名称时可按 Enter 保存，搜索命令时页面会保留并更新筛选结果。输入法确认候选词不会误保存、执行命令或插入节点，文本输入框内的 Ctrl/⌘+Enter 不会启动工作流。
+- 切换或重新打开工作流时恢复仍在运行或等待审批的任务。启动前复核当前状态，避免误点造成重复运行。缩小画布后仍可直接点击或点按节点标题，单跑和续跑可在节点面板操作。
+- 本机 Agent CLI 和工程检查可以在独立 `git worktree` 执行。人工检查点显示 Diff，允许应用或丢弃变更。补丁内容在审批前发生变化，或与主工作区冲突时，Baton 会保留临时 worktree 并停止应用。
+- 审批时可以编辑草稿、附带批注放行，或选择上游节点重新执行并查看历史轮次。子流程的审批提示会转到父流程。
+- 路由和连线支持按退出码、正则和 JSON 字段选择分支。检查失败可回到上游节点修复，预算耗尽则暂停并等待追加预算。缓存命中会沿用原有分支判断。
 
-- **Linux 便携预编译包与无头体验**：GitHub Actions 新增 `linux-x86_64` 与 `linux-arm64` 便携包构建（优先 `musl` 静态链接并保留 `ubuntu-22.04` 兼容回退），补充 `scripts/build-linux.sh` 与 `scripts/package.py` 的 `tar.gz` 打包校验；`start.sh` 与服务端支持自定义 `HOST`/`PORT` 与无头环境静默降级打印访问地址。
-- **凭证隔离与模板脱敏**：接入源与节点配置支持 `${ENV_VAR}` / `${WORKSPACE}` 运行时占位符；明文 API Key 优先存入系统钥匙串（macOS Keychain / Windows Credential Manager / Linux Secret Service），不以明文落入工作流定义与快照；导出工作流（界面「安全导出 JSON」与 `baton export`）自动扫描剥离敏感凭证并将本机路径规范化为 `${WORKSPACE}`。
+## 安装与分享
+
+- 发布 Windows x64、macOS Apple Silicon、Linux x64 和 ARM64 便携包。Linux 优先构建 musl 静态程序，构建失败时可回退到原生构建。Unix 启动器兼容 macOS 自带的 Bash，并显示实际监听地址。
+- 接入源与节点配置支持 `${ENV_VAR}`，API Key 优先存入系统凭证存储。无头环境可用环境变量配置。导出当前画布或通过 `baton export` 导出已保存工作流时，会脱敏常见凭证并规范化本机路径。
 
 ---
 

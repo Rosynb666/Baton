@@ -339,17 +339,10 @@
 .baton-card.is-tight .baton-card-name {
   -webkit-line-clamp: 1;
 }
-/* The older compact templates leave only 16 graph units between rows. A
-   selected card keeps its name visible and reveals actions on intent. */
-.baton-card:is(.is-tight, .is-tiny):not(:focus-within, :hover) .baton-card-actions {
-  opacity: 0;
-  pointer-events: none;
-}
+/* Closely spaced and zoomed-out cards use the inspector for their actions.
+   Keep the entire card, including the name, available for selection. */
 .baton-card:is(.is-tight, .is-tiny) .baton-card-actions {
-  top: auto;
-  bottom: 4px;
-  background: inherit;
-  border-radius: calc(6 * var(--u));
+  display: none;
 }
 .baton-card.is-tiny .baton-card-top {
   font-size: calc(11 * var(--u));
@@ -357,11 +350,4 @@
 .baton-card.is-tiny .baton-card-name {
   font-size: calc(12 * var(--u));
   line-height: calc(16 * var(--u));
-}
-.baton-card:is(.is-tight, .is-tiny):is(:hover, :focus-within):not(:has(.baton-routes)) .baton-card-name {
-  visibility: hidden;
-}
-.baton-card.is-tiny:has(.baton-routes) .baton-card-actions {
-  top: 100%;
-  bottom: auto;
 }

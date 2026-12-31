@@ -1,108 +1,66 @@
-<p align="center">
-  <a href="docs/assets/baton.jpg">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cover-dark.jpg">
-      <img src="docs/assets/cover.jpg" width="100%" alt="Baton · 本地多模型工作流画布">
-    </picture>
-  </a>
-</p>
+<p align="center"><strong>简体中文</strong> · <a href="README_EN.md">English</a></p>
 
-<p align="center">
-  <strong>简体中文</strong> &nbsp;·&nbsp; <a href="README_EN.md">English</a>
-</p>
+# Baton
 
-<p align="center">
-  <strong>在一张画布上，让多个模型与本机 Agent 接力完成复杂任务。</strong><br>
-  <sub>Local-first multi-model workflow studio — built with Rust, SQLite &amp; React Flow.</sub>
-</p>
+**让 Codex 或 Claude Code 在独立的 Git worktree 里改代码、跑测试，由你审阅 Diff 后应用到主工作区。**
 
-<p align="center">
-  <a href="https://github.com/Rosynb666/Baton/releases/tag/v0.4.1"><img src="https://img.shields.io/github/v/release/Rosynb666/Baton?style=flat-square&color=0EA5E9&label=Release" alt="Release v0.4.1"></a>
-  <a href="https://github.com/Rosynb666/Baton/actions/workflows/ci-release.yml"><img src="https://img.shields.io/github/actions/workflow/status/Rosynb666/Baton/ci-release.yml?style=flat-square&label=CI" alt="CI Build Status"></a>
-  <a href="https://github.com/Rosynb666/Baton/commits/main"><img src="https://img.shields.io/github/last-commit/Rosynb666/Baton?style=flat-square&color=06B6D4&label=Last%20Commit" alt="Last Commit"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-7C3AED?style=flat-square" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/Rust-React_Flow-EC4899?style=flat-square&logo=rust&logoColor=white" alt="Rust + React Flow">
-  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-334155?style=flat-square" alt="Windows | macOS | Linux">
-</p>
+Baton 是本地运行的工作流画布。你可以把命令行 Agent、测试命令和人工审批连起来，按测试结果走不同分支，也可以附带意见打回指定步骤。
 
-<p align="center">
-  <a href="https://github.com/Rosynb666/Baton/releases/download/v0.4.1/baton-v0.4.1-windows-x86_64-release.zip"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/btn-windows-dark.svg"><img src="docs/assets/btn-windows-light.svg" height="38" alt="下载 Windows x64 便携版"></picture></a>
-  &nbsp;
-  <a href="https://github.com/Rosynb666/Baton/releases/download/v0.4.1/baton-v0.4.1-macos-arm64-release.zip"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/btn-macos-dark.svg"><img src="docs/assets/btn-macos-light.svg" height="38" alt="下载 macOS Apple Silicon 便携版"></picture></a>
-  &nbsp;
-  <a href="#一起维护-baton"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/btn-join-dark.svg"><img src="docs/assets/btn-join-light.svg" height="38" alt="参与维护 Baton"></picture></a>
-</p>
+[下载 v0.4.2](#下载与启动) · [免密钥试跑](#试跑-git-worktree-示例) · [从源码构建](#从源码构建)
 
-<p align="center">
-  <a href="#核心亮点">核心亮点</a> &nbsp;·&nbsp;
-  <a href="#下载与启动">下载与启动</a> &nbsp;·&nbsp;
-  <a href="#试跑产品策划示例">免密钥试跑</a> &nbsp;·&nbsp;
-  <a href="#节点与架构">节点与架构</a> &nbsp;·&nbsp;
-  <a href="#一起维护-baton">参与维护</a> &nbsp;·&nbsp;
-  <a href="#从源码构建">源码构建</a> &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">更新日志</a>
-</p>
+[![Baton 实录。复现免运费边界错误，在 Git worktree 中修复，跑测试，审阅 Diff 并应用。](https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/worktree-demo.gif)](https://github.com/Rosynb666/Baton/blob/v0.4.2/docs/assets/worktree-demo.gif)
 
-<br>
-
-<p align="center">
-  <a href="docs/assets/workflow.jpg">
-    <img src="docs/assets/workflow.jpg" width="100%" alt="Baton 工作台，内置产品策划示例的五个节点均已通过">
-  </a>
-  <br>
-  <sub><strong>内置「产品策划与商业分析」示例 · 模拟运行</strong> — 竞品拆解与 PRD 并行起草，汇总后生成交互原型；评审打回时，直接从原型节点续跑并追踪每步耗时与费用。</sub>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg">
-    <img src="docs/assets/divider-light.svg" width="100%" alt="">
-  </picture>
-</p>
-
-## 核心亮点
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/highlights-dark.svg">
-    <img src="docs/assets/highlights-light.svg" width="100%" alt="Baton 六大核心特性：11 类画布编排节点、7 套内置流与一句话生成、38 套提示词、BLAKE3 缓存与精准续跑、本机 Agent 一键复现、单二进制与本地 SQLite">
-  </picture>
-</p>
-
-> [!TIP]
-> **正在招募共同维护者** — 欢迎一起打磨画布交互、Rust 执行引擎、多模型与本机 Agent 接入，以及跨平台测试。
-> [查看参与方向与二维码](#一起维护-baton) &nbsp;·&nbsp; 项目维护 QQ 群 **[375274432](https://qm.qq.com/q/GjtuJ21ZKK)**
-
----
+约 30 秒实录。订单金额恰好达到免运费门槛时，测试失败。示例在独立 worktree 中应用固定补丁，跑通回归测试，再提交 Diff 给你审批。
 
 ## 下载与启动
 
-| 平台 | 便携包（v0.4.1 / CI 预编译） | 解压到可写目录后 |
-| :--- | :--- | :--- |
-| **Windows 10 / 11** · `x64` | [下载 Windows ZIP](https://github.com/Rosynb666/Baton/releases/download/v0.4.1/baton-v0.4.1-windows-x86_64-release.zip) | 双击 `start.bat`，或在 PowerShell 运行 `.\start.ps1` |
-| **macOS** · `Apple Silicon` | [下载 macOS ZIP](https://github.com/Rosynb666/Baton/releases/download/v0.4.1/baton-v0.4.1-macos-arm64-release.zip) | 在终端进入解压后的目录，运行 `./start.sh` |
-| **Linux** · `x64 / arm64` | [Releases / CI 便携包 (`tar.gz`)](https://github.com/Rosynb666/Baton/releases)（`musl` 静态 / `ubuntu-22.04` 兼容） | `tar -xzf baton-*-linux-*.tar.gz` 后进入目录运行 `./start.sh` |
+各平台便携包与示例对应同一版本。解压到可写目录，运行对应的启动脚本。
 
-启动后浏览器会自动打开 **[http://127.0.0.1:3840](http://127.0.0.1:3840/)**；在 WSL2 / SSH 远程开发机等无头环境下，若无法拉起浏览器将自动静默降级为在终端打印访问地址。使用期间保持终端窗口开启，按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 停止服务。若需自定义监听地址或端口（便于 SSH 转发）：
+| 平台 | v0.4.2 便携包 | 启动 |
+| :--- | :--- | :--- |
+| Windows 10 / 11 · x64 | [ZIP](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-windows-x86_64.zip) | 双击 `start.bat`，或在 PowerShell 运行 `.\start.ps1` |
+| macOS · Apple Silicon | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-macos-arm64.tar.gz) | 进入解压目录，运行 `./start.sh` |
+| Linux · x64 | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-linux-x86_64.tar.gz) | 进入解压目录，运行 `./start.sh` |
+| Linux · ARM64 | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-linux-arm64.tar.gz) | 进入解压目录，运行 `./start.sh` |
+
+[GitHub Release](https://github.com/Rosynb666/Baton/releases/tag/v0.4.2) · [SHA-256 校验值](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/SHA256SUMS.txt) · [更新日志](CHANGELOG.md)
+
+默认访问地址为 [http://127.0.0.1:3840](http://127.0.0.1:3840/)。无头或 SSH 环境下可在终端查看地址。按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 停止服务。
+
+<details>
+<summary>自定义监听地址和端口</summary>
 
 ```bash
-# macOS / Linux（支持自定义端口与监听地址）
+# macOS / Linux
 PORT=3841 ./start.sh
 HOST=0.0.0.0 PORT=3840 BATON_NO_BROWSER=1 ./start.sh
+```
 
-# Windows PowerShell
+```powershell
 .\start.ps1 -Port 3841
 ```
 
+</details>
+
 > [!NOTE]
-> **签名与校验说明**：Windows 版未使用 Authenticode 签名，macOS 版使用临时签名且未经 Apple 公证，系统可能提示无法验证发布者。请仅从本仓库 [Releases](https://github.com/Rosynb666/Baton/releases/tag/v0.4.1) 下载并核对 [SHA-256 校验值](https://github.com/Rosynb666/Baton/releases/download/v0.4.1/SHA256SUMS.txt)。
+> Windows 包尚无 Authenticode 签名，macOS 包使用临时签名且未经 Apple 公证，系统可能提示无法验证发布者。升级前请停止旧实例并完整备份 `data/`。等待人工审批的运行会保留，因服务中断遗留的运行会标记为失败。
 
-> [!IMPORTANT]
-> **从旧版本升级**：请先停止旧服务并完整备份 `data/` 目录，再将副本放入新版本目录中启动。等待人工审批的任务会被保留，因中断遗留的运行会标记为失败。详见 [CHANGELOG.md](CHANGELOG.md)。
+## 试跑 Git worktree 示例
 
----
+安装 Git 和 Python 3.9+，按示例说明创建一次性 Git 仓库并导入工作流。Baton 先复现失败，再在独立 worktree 中应用固定补丁并重跑测试。打开审核节点查看 Diff，选择应用到示例仓库或拒绝并回滚。整个示例无需模型 API 密钥。
+
+[试跑说明](examples/worktree-review/README.md)也包含如何把固定补丁步骤换成已安装并登录的 Codex 或 Claude Code CLI。
+
+## 核心亮点
+
+- **审批与修订**。在画布上查看每一步的输出、耗时和费用。可带批注放行，或打回指定上游节点并保留修订历史。
+- **按测试结果编排**。用退出码、正则或 JSON 字段选择后续节点，为修复循环设定重试次数和运行预算。
+- **按节点续跑**。修改提示词或代码后从指定节点续跑，复用符合缓存条件的结果。
+- **本地工作台**。便携包内置浏览器界面，工作流和运行历史默认保存在本机 SQLite。支持接入模型 API、本机 Agent 和 MCP 工具。
 
 ## 试跑产品策划示例
+
+![产品策划工作流的模拟运行结果](https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/workflow.jpg)
 
 无需填写任何 API 密钥，1 分钟即可在本地完整体验多模型接力与断点续跑：
 
@@ -192,8 +150,8 @@ flowchart LR
       </p>
     </td>
     <td width="36%" align="center" valign="middle">
-      <a href="docs/assets/qq-group.jpg">
-        <img src="docs/assets/qq-group.jpg" width="188" alt="Baton 项目维护 QQ 群二维码，群号 375274432">
+      <a href="https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/qq-group.jpg">
+        <img src="https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/qq-group.jpg" width="188" alt="Baton 项目维护 QQ 群二维码，群号 375274432">
       </a>
       <br>
       <a href="https://qm.qq.com/q/GjtuJ21ZKK"><strong>加入维护 QQ 群 · 375274432</strong></a>
@@ -264,7 +222,7 @@ CLI 的模型记录区分「已请求的模型」与「工具自行选择的模�
 - **提示词**：在用户模板中输入 `{{` 唤出上游变量补全 — `{{ input }}` 读取直接上游合并内容，`{{ step_id.output }}` 读取指定上游节点输出。支持放大编辑、保存及对照最近 12 个提示词快照（编辑器中 Token 数按字符长度估算）。
 - **运行**：支持单节点运行、指定节点续跑、BLAKE3 缓存、人工检查点与 A/B 模型对比。手动选择的竞技场每次都需要确认；并行审批依次处理，嵌套审批在父运行的子流节点中完成。
 - **本地编码闭环（Git 沙盒与受控修复）**：
-  - **Git Worktree 沙盒 + 内置 Diff 审核**：在领域模型 / 本机 Agent 或工程沙盒节点开启 Git 保护开关后，将在独立 `git worktree` 与临时分支中运行；到达人工检查点时直接渲染彩色 Unified Diff，点击 **「通过并应用到主工作区」** 自动合并并清理临时分支，点击 **「拒绝并回滚」** 一键还原，不污染主代码库。
+  - **Git worktree + Diff 审核**。启用 Git worktree 后，节点在独立工作区和临时分支中运行。到达人工检查点后可审阅 Diff，选择把补丁应用到主工作区或丢弃临时工作区。
   - **人工审核交互升级（Resume with Feedback）**：断点暂停时支持直接编辑上游产出、输入自然语言批注并在放行后自动注入下游上下文、或定点打回任意上游节点重跑并对比历史轮次。
   - **条件路由与受控自动修复循环**：路由与连线支持基于退出码（Exit Code）、正则与 JSON 字段判断分支；工程沙盒支持配置失败回流目标与 **最大重试次数（Max Retries）**，并与 **单次运行预算上限（Budget Cap）** 构成双保险熔断——超限自动挂起转为人工审核确认而非死循环或硬中断。
 - **历史**：切换工作流不会中断后台任务，可从历史记录随时重新进入。带快照的历史运行即使原节点已被移除仍可完整审阅（早期无快照记录除外）。
@@ -342,8 +300,8 @@ Baton 采用 **[MIT 许可证](LICENSE)** 开源，允许自由使用、修改�
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg">
-    <img src="docs/assets/divider-light.svg" width="100%" alt="">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/divider-dark.svg">
+    <img src="https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/divider-light.svg" width="100%" alt="">
   </picture>
 </p>
 

@@ -2,6 +2,7 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'reac
 import { createPortal } from 'react-dom';
 import { Braces, Expand, Minimize2 } from 'lucide-react';
 import type { WorkflowEdge, WorkflowNode } from '../types';
+import { isComposingKey } from '../utils/keyboard';
 
 export function upstreamNodes(id: string, nodes: WorkflowNode[], edges?: WorkflowEdge[]) {
   if (!edges) return nodes.filter((node) => node.id !== id);
@@ -119,7 +120,7 @@ function TextArea({
     setIndex(0);
   };
   const onKey = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing || !variables) return;
+    if (isComposingKey(event.nativeEvent) || !variables) return;
     if (event.ctrlKey && event.code === 'Space') {
       event.preventDefault();
       setIndex(0);
@@ -280,7 +281,8 @@ export function InspectorTextField(props: TextFieldProps) {
             }}
             onKeyDown={(e) => {
               e.stopPropagation();
-              if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+              if (isComposingKey(e.nativeEvent)) return;
+              if (e.key === 'Escape') {
                 e.preventDefault();
                 close();
               }

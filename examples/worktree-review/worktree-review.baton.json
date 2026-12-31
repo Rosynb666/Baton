@@ -1,0 +1,61 @@
+{
+  "id": "worktree-review-demo",
+  "name": "Fix free shipping at $50",
+  "description": "Reproduce the $50 boundary bug, apply a prepared patch in a temporary Git worktree, rerun the tests, and review the Diff before applying it.",
+  "created_at": "2026-12-31T00:00:00Z",
+  "updated_at": "2026-12-31T00:00:00Z",
+  "nodes": [
+    {
+      "id": "reproduce",
+      "label": "Reproduce the bug",
+      "kind": "code_sandbox",
+      "position": {"x": 0, "y": 0},
+      "config": {
+        "sandbox_mode": "shell_command",
+        "sandbox_command": "python3 -B test_shipping.py",
+        "sandbox_workdir": "${WORKSPACE}",
+        "enable_cache": false
+      }
+    },
+    {
+      "id": "fix",
+      "label": "Apply patch in worktree",
+      "kind": "code_sandbox",
+      "position": {"x": 275, "y": 0},
+      "config": {
+        "sandbox_mode": "shell_command",
+        "sandbox_command": "python3 -B apply_fixture_patch.py",
+        "sandbox_workdir": "${WORKSPACE}",
+        "git_sandbox_enabled": true,
+        "git_repo_path": "${WORKSPACE}",
+        "enable_cache": false
+      }
+    },
+    {
+      "id": "verify",
+      "label": "Run regression tests",
+      "kind": "code_sandbox",
+      "position": {"x": 550, "y": 0},
+      "config": {
+        "sandbox_mode": "shell_command",
+        "sandbox_command": "python3 -B test_shipping.py",
+        "sandbox_workdir": "${WORKSPACE}",
+        "enable_cache": false
+      }
+    },
+    {
+      "id": "review",
+      "label": "Review & apply",
+      "kind": "human_checkpoint",
+      "position": {"x": 825, "y": 0},
+      "config": {
+        "hitl_instructions": "Check that all three regression tests passed. Review the change from > to >= and apply it when ready."
+      }
+    }
+  ],
+  "edges": [
+    {"id": "e-reproduce-fix", "source": "reproduce", "target": "fix", "label": "exit 1", "condition": "exit_code==1"},
+    {"id": "e-fix-verify", "source": "fix", "target": "verify"},
+    {"id": "e-verify-review", "source": "verify", "target": "review"}
+  ]
+}

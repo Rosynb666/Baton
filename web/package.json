@@ -2,13 +2,13 @@
   "name": "baton-web",
   "private": true,
   "license": "MIT",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "node tests/editor.cjs && node tests/inspector.cjs"
+    "test": "node tests/editor.cjs && node tests/inspector.cjs && node tests/finders.cjs"
   },
   "dependencies": {
     "@xyflow/react": "^12.4.2",

@@ -173,7 +173,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "baton-engine"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "baton-prompt",
@@ -192,7 +192,7 @@ dependencies = [
 
 [[package]]
 name = "baton-prompt"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "baton-schema",
@@ -204,7 +204,7 @@ dependencies = [
 
 [[package]]
 name = "baton-providers"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "baton-schema",
@@ -220,7 +220,7 @@ dependencies = [
 
 [[package]]
 name = "baton-sandbox"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "baton-schema",
@@ -235,7 +235,7 @@ dependencies = [
 
 [[package]]
 name = "baton-schema"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "chrono",
  "serde",
@@ -244,7 +244,7 @@ dependencies = [
 
 [[package]]
 name = "baton-server"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "axum",
