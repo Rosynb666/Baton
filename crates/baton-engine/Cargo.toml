@@ -12,6 +12,7 @@ baton-prompt = { path = "../baton-prompt" }
 baton-providers = { path = "../baton-providers" }
 baton-sandbox = { path = "../baton-sandbox" }
 baton-schema = { path = "../baton-schema" }
+regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

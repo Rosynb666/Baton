@@ -436,3 +436,84 @@ test('桌面端可作独立专家但不用于缓存、自动审稿或模型对�
   await panel.render({ node: nodeOf('model_arena') });
   assert.ok(document.querySelector('select[aria-label="候选 1 的接入源"] option[value=desktop]').hasAttribute('disabled'));
 });
+
+
+test('Git Worktree 沙盒审核展示 Diff 并支持应用或拒绝回滚', async (t) => {
+  let decision;
+  const panel = mount(t, { onResumeHitl: (...args) => { decision = args; } });
+  await panel.render({
+    node: nodeOf('human_checkpoint'),
+    runState: {
+      status: 'waiting_human',
+      output: {
+        content: '变更摘要',
+        structured_data: {
+          git_sandbox: {
+            repo_path: '/tmp/repo',
+            worktree_path: '/tmp/wt',
+            branch_name: 'baton/sandbox-demo',
+            base_commit: 'abc1234',
+            changed_files: ['M app.ts'],
+            diff_stat: '1 file changed',
+            unified_diff: '--- a/app.ts\n+++ b/app.ts\n@@ -1 +1 @@\n-old\n+new',
+            status: 'pending',
+            workspace_was_dirty: false,
+          },
+        },
+      },
+    },
+  });
+  assert.match(document.body.textContent, /baton\/sandbox-demo/);
+  assert.match(document.querySelector('.git-diff-pre').textContent, /\+new/);
+  await click('通过并应用到主工作区');
+  assert.deepEqual(decision, ['step_human_checkpoint', 'approve', '变更摘要']);
+  await click('拒绝并回滚');
+  assert.equal(decision[1], 'reject_and_discard');
+});
+
+test('人工审核支持附带批注放行与定点打回指定上游节点', async (t) => {
+  let decision;
+  const panel = mount(t, {
+    edges: [
+      { source: 'step_input', target: 'step_llm_expert' },
+      { source: 'step_llm_expert', target: 'step_human_checkpoint' },
+    ],
+    onResumeHitl: (...args) => { decision = args; },
+  });
+  await panel.render({
+    node: nodeOf('human_checkpoint'),
+    runState: { status: 'waiting_human', output: { content: '初稿' } },
+  });
+  await edit('input[aria-label="打回修订意见"]', '请补充边界测试');
+  await click('确认放行');
+  assert.deepEqual(decision, ['step_human_checkpoint', 'approve', '初稿', '请补充边界测试']);
+  await edit('select[aria-label="定点打回目标节点"]', 'step_input');
+  await click('打回上游');
+  assert.deepEqual(decision, ['step_human_checkpoint', 'reject_and_revise', undefined, '请补充边界测试', 'step_input']);
+});
+
+test('预算熔断挂起时允许追加预算继续或停止运行', async (t) => {
+  let decision;
+  const panel = mount(t, { onResumeHitl: (...args) => { decision = args; } });
+  await panel.render({
+    node: nodeOf('llm_expert'),
+    runState: {
+      status: 'waiting_human',
+      output: {
+        content: '预算已达上限',
+        structured_data: {
+          budget_exceeded: true,
+          spent_usd: 2.05,
+          budget_cap_usd: 2.0,
+          instructions: '预算熔断已触发',
+        },
+      },
+    },
+  });
+  assert.match(document.body.textContent, /预算熔断已挂起/);
+  await edit('#budget-bump-input', '3.5');
+  await click('提高预算并继续');
+  assert.deepEqual(decision, ['step_llm_expert', 'approve', undefined, undefined, null, 3.5]);
+  await click('停止运行');
+  assert.deepEqual(decision, ['step_llm_expert', 'reject_and_discard']);
+});

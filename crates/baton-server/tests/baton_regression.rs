@@ -76,8 +76,7 @@ mod regression {
             action: HitlAction::Approve,
             feedback: None,
             reject_to_node_id: None,
-            edited_content: None,
-        };
+            edited_content: None, budget_increase_usd: None };
         s.engine
             .resume_hitl(
                 g.clone(),
@@ -645,8 +644,7 @@ mod regression {
     async fn post_approval(s: &Arc<AppState>, run_id: &str, node_id: &str) -> StatusCode {
         let decision = HitlResumeRequest {
             node_id: node_id.into(), action: HitlAction::Approve,
-            feedback: None, reject_to_node_id: None, edited_content: None,
-        };
+            feedback: None, reject_to_node_id: None, edited_content: None, budget_increase_usd: None };
         let version = s.store.load_run(run_id).unwrap().unwrap().updated_at;
         let request = CheckpointDecision { expected_updated_at: Some(version), resume: decision };
         resume_run_hitl(State(s.clone()), Path(run_id.to_owned()), Json(request))
@@ -840,7 +838,7 @@ mod release_041 {
         s.store.save_run(&r).unwrap();
         let decision = CheckpointDecision { expected_updated_at: Some(r.updated_at),
             resume: HitlResumeRequest {node_id, action: HitlAction::Approve,
-                edited_content: Some("  ".into()), feedback: None, reject_to_node_id: None} };
+                edited_content: Some("  ".into()), feedback: None, reject_to_node_id: None, budget_increase_usd: None } };
         let result = resume_run_hitl(State(s.clone()), Path(r.id.clone()), Json(decision)).await.into_response();
         assert_eq!(result.status(), StatusCode::BAD_REQUEST);
         assert_eq!(s.store.load_run(&r.id).unwrap().unwrap().status, RunStatus::WaitingHuman);
