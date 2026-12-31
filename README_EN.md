@@ -8,22 +8,22 @@ Baton is a local workflow canvas that connects CLI agents, test commands, and hu
 
 [Download v0.4.2](#download--quick-start) · [Try without an API key](#try-the-git-worktree-demo) · [Build from source](#build-from-source)
 
-[![Baton recording. Reproduce a free-shipping threshold bug, fix it in a Git worktree, run tests, review the diff, and apply.](https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/worktree-demo.gif)](https://github.com/Rosynb666/Baton/blob/v0.4.2/docs/assets/worktree-demo.gif)
+[![Baton recording. Reproduce a free-shipping threshold bug, fix it in a Git worktree, run tests, review the diff, and apply.](https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/worktree-demo.gif)](https://github.com/Rosynb666/Baton/blob/main/docs/assets/worktree-demo.gif)
 
 This 30-second recording follows a free-shipping threshold bug from a failing assertion to an approved diff. The workflow applies a fixed patch and runs the regression tests locally.
 
 ## Download & Quick Start
 
-The portable builds match the version shown in the demo. Extract the archive to a writable folder and run the launcher for your platform.
+Open a successful v0.4.2 build in [GitHub Actions](https://github.com/Rosynb666/Baton/actions/workflows/ci-release.yml?query=branch%3Amain) and download your platform from **Artifacts**. Sign in to GitHub, unzip the artifact, then extract the portable archive inside it.
 
 | Platform | v0.4.2 portable build | Launch |
 | :--- | :--- | :--- |
-| Windows 10 / 11 · x64 | [ZIP](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-windows-x86_64.zip) | Double-click `start.bat` or run `.\start.ps1` in PowerShell |
-| macOS · Apple Silicon | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-macos-arm64.tar.gz) | Open the extracted directory in a terminal and run `./start.sh` |
-| Linux · x64 | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-linux-x86_64.tar.gz) | Open the extracted directory in a terminal and run `./start.sh` |
-| Linux · ARM64 | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-linux-arm64.tar.gz) | Open the extracted directory in a terminal and run `./start.sh` |
+| Windows 10 / 11 · x64 | `baton-v0.4.2-windows-x86_64.zip` | Double-click `start.bat` or run `.\start.ps1` in PowerShell |
+| macOS · Apple Silicon | `baton-v0.4.2-macos-arm64.tar.gz` | Open the extracted directory in a terminal and run `./start.sh` |
+| Linux · x64 | `baton-v0.4.2-linux-x86_64.tar.gz` | Open the extracted directory in a terminal and run `./start.sh` |
+| Linux · ARM64 | `baton-v0.4.2-linux-arm64.tar.gz` | Open the extracted directory in a terminal and run `./start.sh` |
 
-[GitHub Release](https://github.com/Rosynb666/Baton/releases/tag/v0.4.2) · [SHA-256 checksums](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/SHA256SUMS.txt) · [Changelog](CHANGELOG.md)
+Each artifact includes a `.sha256` checksum. See [GitHub Releases](https://github.com/Rosynb666/Baton/releases) for published versions and the [changelog](CHANGELOG.md) for changes.
 
 The default address is [http://127.0.0.1:3840](http://127.0.0.1:3840/). In a headless or SSH session, the launcher prints the URL. Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop the server.
 
@@ -60,7 +60,7 @@ The [step-by-step guide](examples/worktree-review/README_EN.md) also shows how t
 
 ## Try the Product Strategy Demo
 
-![Mock run of the Product Strategy workflow](https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/workflow.jpg)
+![Mock run of the Product Strategy workflow](https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/workflow.jpg)
 
 Experience multi-model orchestration and cache-aware resume in under a minute — **no API keys required**:
 
@@ -150,8 +150,8 @@ We are looking for developers interested in long-term co-maintenance of Baton. S
       </p>
     </td>
     <td width="36%" align="center" valign="middle">
-      <a href="https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/qq-group.jpg">
-        <img src="https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/qq-group.jpg" width="188" alt="Baton Maintainer QQ Group QR Code, Group 375274432">
+      <a href="https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/qq-group.jpg">
+        <img src="https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/qq-group.jpg" width="188" alt="Baton Maintainer QQ Group QR Code, Group 375274432">
       </a>
       <br>
       <a href="https://qm.qq.com/q/GjtuJ21ZKK"><strong>Join QQ Group · 375274432</strong></a>
@@ -297,8 +297,8 @@ Third-party components follow their respective licenses: [Frontend Notices](web/
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/divider-dark.svg">
-    <img src="https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/divider-light.svg" width="100%" alt="">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/divider-dark.svg">
+    <img src="https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/divider-light.svg" width="100%" alt="">
   </picture>
 </p>
 
