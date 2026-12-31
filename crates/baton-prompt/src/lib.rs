@@ -56,6 +56,26 @@ pub fn render_node_prompt(
         ctx_map.insert("revision_feedback".into(), Value::String(String::new()));
     }
 
+    // Propagate natural-language annotations attached by a human reviewer on an approved upstream checkpoint.
+    let human_annotations: Vec<String> = direct_parent_ids
+        .iter()
+        .filter_map(|id| {
+            upstream_artifacts
+                .get(id)
+                .and_then(|a| a.structured_data.as_ref())
+                .and_then(|v| v.get("human_feedback"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+        })
+        .collect();
+    let combined_human_feedback = human_annotations.join("\n\n");
+    ctx_map.insert(
+        "human_feedback".into(),
+        Value::String(combined_human_feedback.clone()),
+    );
+
     let ctx_value = Value::Object(ctx_map);
 
     let mut system_prompt = if config.system_prompt.trim().is_empty() {
@@ -100,6 +120,13 @@ pub fn render_node_prompt(
                 schema.trim()
             ));
         }
+    }
+
+    if !combined_human_feedback.is_empty() && !config.user_template.contains("human_feedback") {
+        user_prompt.push_str(&format!(
+            "\n\n---\n[HUMAN REVIEW ANNOTATION / FEEDBACK]\nIncorporate the following reviewer guidance into your output:\n{}",
+            combined_human_feedback
+        ));
     }
 
     if let Some(fb) = revision_feedback {

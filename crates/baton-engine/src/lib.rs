@@ -3,11 +3,12 @@ pub mod launcher;
 use anyhow::{anyhow, Result};
 use baton_prompt::{format_upstream_by_dialect, render_node_prompt};
 use baton_providers::{CompletionRequest, ImageInput, ModelGateway};
-use baton_sandbox::{run_sandbox_extended, run_tool_call};
+use baton_sandbox::{git_worktree, run_sandbox_extended, run_tool_call};
 use baton_schema::{
-    ArenaCandidate, ArenaMode, Artifact, AttachmentKind, HitlAction, HitlResumeRequest,
-    ModelUsageSummary, NodeKind, NodeRunState, NodeRunStatus, ProviderConfig, RunEvent, RunStatus,
-    StartRunRequest, UsageStats, WorkflowEdge, WorkflowGraph, WorkflowNode, WorkflowRun,
+    ArenaCandidate, ArenaMode, Artifact, AttachmentKind, GitSandboxDiff, HitlAction,
+    HitlResumeRequest, ModelUsageSummary, NodeKind, NodeRunState, NodeRunStatus, ProviderConfig,
+    RouteConditionKind, RunEvent, RunStatus, StartRunRequest, UsageStats, WorkflowEdge,
+    WorkflowGraph, WorkflowNode, WorkflowRun,
 };
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -377,9 +378,10 @@ impl HarnessEngine {
                 return Ok(run);
             }
 
-            // Partition ready nodes: regular nodes run in parallel; Critic/HITL run deterministically.
+            // Partition ready nodes: regular nodes run in parallel; Critic/Repair/HITL run deterministically.
             let mut regular_ready = Vec::new();
             let mut interactive_ready = Vec::new();
+            let mut repair_ready = Vec::new();
             let mut critic_ready = Vec::new();
             let mut hitl_ready = Vec::new();
 
@@ -414,6 +416,11 @@ impl HarnessEngine {
                         }
                         NodeKind::ModelArena if node.config.arena_mode == ArenaMode::ManualSelect => {
                             interactive_ready.push(nid);
+                        }
+                        NodeKind::CodeSandbox | NodeKind::ToolCall
+                            if has_repair_loop(&graph, node) =>
+                        {
+                            repair_ready.push(nid);
                         }
                         NodeKind::HumanCheckpoint => hitl_ready.push(nid),
                         NodeKind::CriticGate => critic_ready.push(nid),
@@ -479,11 +486,13 @@ impl HarnessEngine {
                         && run.total_cost_usd >= graph.max_budget_usd
                     {
                         join_set.abort_all();
-                        let err_msg = format!(
-                            "Budget circuit breaker triggered: spent ${:.4} >= limit ${:.2}",
-                            run.total_cost_usd, graph.max_budget_usd
-                        );
-                        self.mark_node_failed(&mut run, &node_id, &err_msg, &event_tx);
+                        self.pause_for_budget(
+                            &mut run,
+                            &node_id,
+                            graph.max_budget_usd,
+                            &pending,
+                            &event_tx,
+                        )?;
                         return Ok(run);
                     }
 
@@ -514,6 +523,7 @@ impl HarnessEngine {
                     // A wrapper must load the current child graph and honor any nested
                     // approvals. Cache the eligible child nodes, never the whole wrapper.
                     let enable_cache = node.config.enable_cache
+                        && !node.config.git_sandbox_enabled
                         && !may_handoff(&node, &providers)
                         && !matches!(node.kind, NodeKind::Input | NodeKind::Subflow)
                         && !(node.kind == NodeKind::ModelArena
@@ -560,6 +570,7 @@ impl HarnessEngine {
                         message: None,
                     });
 
+                    let allow_nonzero_exit = has_exit_code_downstream(&graph, &node_id);
                     let engine_clone = self.clone();
                     let providers_clone = providers.clone();
                     let upstream_clone = upstream_snapshot;
@@ -586,6 +597,7 @@ impl HarnessEngine {
                                 &run_id_clone,
                                 &tx_clone,
                                 forced,
+                                allow_nonzero_exit,
                                 child_cancel,
                             )
                             .await;
@@ -688,6 +700,233 @@ impl HarnessEngine {
                 continue;
             }
 
+            // 1.5. Run CodeSandbox / ToolCall participating in a controlled auto-repair loop.
+            if let Some(node_id) = repair_ready.first().cloned() {
+                let node = node_map.get(&node_id).unwrap();
+                let (direct_parent_ids, upstream_artifacts) =
+                    node_inputs(&node_id, &parent_edges, &node_map, &run);
+
+                if run.total_cost_usd >= graph.max_budget_usd {
+                    self.pause_for_budget(
+                        &mut run,
+                        &node_id,
+                        graph.max_budget_usd,
+                        &pending,
+                        &event_tx,
+                    )?;
+                    return Ok(run);
+                }
+
+                let next_iter = run
+                    .node_states
+                    .get(&node_id)
+                    .map(|s| s.iteration + 1)
+                    .unwrap_or(1);
+
+                if let Some(st) = run.node_states.get_mut(&node_id) {
+                    st.status = NodeRunStatus::Running;
+                    st.iteration = next_iter;
+                    st.error = None;
+                }
+                let _ = event_tx.send(RunEvent::NodeStatusChanged {
+                    run_id: run.id.clone(),
+                    node_id: node_id.clone(),
+                    status: NodeRunStatus::Running,
+                    iteration: next_iter,
+                    message: None,
+                });
+
+                let rendered = match render_node_prompt(
+                    &node.config,
+                    &upstream_artifacts,
+                    &direct_parent_ids,
+                    None,
+                ) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        self.mark_node_failed(&mut run, &node_id, &e.to_string(), &event_tx);
+                        return Ok(run);
+                    }
+                };
+                let cache_key = compute_cache_key(
+                    node,
+                    &providers,
+                    &direct_parent_ids,
+                    &upstream_artifacts,
+                    &rendered.system_prompt,
+                    &rendered.user_prompt,
+                    None,
+                );
+
+                run.updated_at = Utc::now();
+                self.store.save_run(&run)?;
+                let repair_cancel = cancel_rx.clone();
+                let exec_res = tokio::select! {
+                    biased;
+                    res = cancel_rx.changed() => {
+                        if res.is_ok() && *cancel_rx.borrow() {
+                            return Ok(self.mark_run_cancelled(&mut run, &event_tx));
+                        }
+                        Err(anyhow!("Cancelled"))
+                    }
+                    out = self.execute_single_node(
+                        node,
+                        &providers,
+                        &upstream_artifacts,
+                        &direct_parent_ids,
+                        &rendered.system_prompt,
+                        &rendered.user_prompt,
+                        &cache_key,
+                        next_iter,
+                        &req.input_overrides,
+                        &run.id,
+                        &event_tx,
+                        true,
+                        true,
+                        repair_cancel,
+                    ) => out,
+                };
+
+                match exec_res {
+                    Ok((artifact, _status, _)) => {
+                        record_artifact_telemetry(&mut run, &artifact, false);
+                        let passed = artifact
+                            .structured_data
+                            .as_ref()
+                            .and_then(|v| v["passed"].as_bool())
+                            .unwrap_or(true);
+                        let exit_code = artifact
+                            .structured_data
+                            .as_ref()
+                            .and_then(|v| v["exit_code"].as_i64())
+                            .unwrap_or(if passed { 0 } else { 1 });
+
+                        if !passed {
+                            let max_retries = node.config.max_iterations.unwrap_or(3).clamp(1, 20);
+                            let retry_target = node
+                                .config
+                                .retry_target_node_id
+                                .clone()
+                                .or_else(|| find_feedback_target(&graph, &node_id))
+                                .filter(|id| {
+                                    id != &node_id
+                                        && upstream_artifacts.contains_key(id)
+                                        && Self::reachable_downstream(&graph, id).contains(&node_id)
+                                });
+
+                            let feedback_text = format!(
+                                "检查节点 `{node_id}` 执行失败 (exit_code={exit_code})，请根据以下错误日志修复：\n{}",
+                                artifact.content
+                            );
+
+                            if let Some(target_id) = retry_target.filter(|_| {
+                                next_iter < max_retries && run.total_cost_usd < graph.max_budget_usd
+                            }) {
+                                if let Some(st) = run.node_states.get_mut(&node_id) {
+                                    st.status = NodeRunStatus::RevisionRequested;
+                                    st.history.push(artifact.clone());
+                                    st.output = Some(artifact.clone());
+                                    st.review_feedback = Some(feedback_text.clone());
+                                }
+                                let _ = event_tx.send(RunEvent::NodeCompleted {
+                                    run_id: run.id.clone(),
+                                    node_id: node_id.clone(),
+                                    status: NodeRunStatus::RevisionRequested,
+                                    artifact: artifact.clone(),
+                                    rendered_prompt: Some(rendered.user_prompt.clone()),
+                                });
+                                let _ = event_tx.send(RunEvent::CriticRevisionTriggered {
+                                    run_id: run.id.clone(),
+                                    critic_node_id: node_id.clone(),
+                                    target_node_id: target_id.clone(),
+                                    iteration: next_iter,
+                                    feedback: format!(
+                                        "自动修复循环第 {next_iter}/{max_retries} 轮（exit_code={exit_code}），回流 `{target_id}` 修复"
+                                    ),
+                                });
+                                if let Some(target_st) = run.node_states.get_mut(&target_id) {
+                                    target_st.review_feedback = Some(feedback_text);
+                                }
+                                let loop_nodes = Self::reachable_downstream(&graph, &target_id);
+                                for ln in &loop_nodes {
+                                    completed_in_pass.remove(ln);
+                                    pending.insert(ln.clone());
+                                    force_nodes.insert(ln.clone());
+                                }
+                                run.updated_at = Utc::now();
+                                let _ = self.store.save_run(&run);
+                                continue;
+                            }
+
+                            // Circuit breaker tripped (max retries or budget cap): suspend cleanly for human confirmation.
+                            let reason = if run.total_cost_usd >= graph.max_budget_usd {
+                                format!(
+                                    "单次运行成本已达上限 (${:.4} >= ${:.2})",
+                                    run.total_cost_usd, graph.max_budget_usd
+                                )
+                            } else if next_iter >= max_retries {
+                                format!("已达最大自动修复次数（{max_retries} 次）")
+                            } else {
+                                "没有可用的上游修复目标节点".to_string()
+                            };
+                            let mut suspended_art = artifact.clone();
+                            let mut meta = suspended_art
+                                .structured_data
+                                .take()
+                                .and_then(|v| v.as_object().cloned())
+                                .unwrap_or_default();
+                            meta.insert("repair_circuit_breaker".into(), json!(true));
+                            meta.insert(
+                                "instructions".into(),
+                                json!(format!(
+                                    "自动修复循环已触发熔断：{reason}（exit_code={exit_code}）。请审阅错误日志与代码变更后决定放行、定向打回或回滚终止。"
+                                )),
+                            );
+                            if run.total_cost_usd >= graph.max_budget_usd {
+                                meta.insert("budget_exceeded".into(), json!(true));
+                                meta.insert("spent_usd".into(), json!(run.total_cost_usd));
+                                meta.insert("budget_cap_usd".into(), json!(graph.max_budget_usd));
+                            }
+                            suspended_art.structured_data = Some(Value::Object(meta));
+                            if let Some(st) = run.node_states.get_mut(&node_id) {
+                                st.status = NodeRunStatus::WaitingHuman;
+                                st.history.push(suspended_art.clone());
+                                st.output = Some(suspended_art);
+                                st.rendered_prompt = Some(rendered.user_prompt);
+                                st.review_feedback = Some(format!(
+                                    "自动修复未通过，{reason}。请人工审核确认。\n{feedback_text}"
+                                ));
+                            }
+                            self.pause(&mut run, &node_id, &pending, &event_tx)?;
+                            return Ok(run);
+                        }
+
+                        if let Some(st) = run.node_states.get_mut(&node_id) {
+                            st.status = NodeRunStatus::Passed;
+                            st.history.push(artifact.clone());
+                            st.output = Some(artifact.clone());
+                            st.rendered_prompt = Some(rendered.user_prompt.clone());
+                        }
+                        run.updated_at = Utc::now();
+                        let _ = self.store.save_run(&run);
+                        let _ = event_tx.send(RunEvent::NodeCompleted {
+                            run_id: run.id.clone(),
+                            node_id: node_id.clone(),
+                            status: NodeRunStatus::Passed,
+                            artifact,
+                            rendered_prompt: Some(rendered.user_prompt),
+                        });
+                        pending.remove(&node_id);
+                        completed_in_pass.insert(node_id);
+                    }
+                    Err(e) => {
+                        self.mark_node_failed(&mut run, &node_id, &e.to_string(), &event_tx);
+                        return Ok(run);
+                    }
+                }
+                continue;
+            }
+
             // 2. Run CriticGate node (sequentially after its upstream waves complete).
             if let Some(node_id) = critic_ready.first().cloned() {
                 let node = node_map.get(&node_id).unwrap();
@@ -699,11 +938,13 @@ impl HarnessEngine {
                     node_inputs(&node_id, &parent_edges, &node_map, &run);
 
                 if run.total_cost_usd >= graph.max_budget_usd {
-                    let err_msg = format!(
-                        "Budget circuit breaker triggered: spent ${:.4} >= limit ${:.2}",
-                        run.total_cost_usd, graph.max_budget_usd
-                    );
-                    self.mark_node_failed(&mut run, &node_id, &err_msg, &event_tx);
+                    self.pause_for_budget(
+                        &mut run,
+                        &node_id,
+                        graph.max_budget_usd,
+                        &pending,
+                        &event_tx,
+                    )?;
                     return Ok(run);
                 }
 
@@ -772,6 +1013,7 @@ impl HarnessEngine {
                         &run.id,
                         &event_tx,
                         true,
+                        false,
                         critic_cancel,
                     ) => out,
                 };
@@ -893,13 +1135,26 @@ impl HarnessEngine {
                     .map(|s| s.iteration + 1)
                     .unwrap_or(1);
 
+                let mut structured = serde_json::Map::new();
+                if let Some(mut git_diff) =
+                    find_upstream_pending_git_sandbox(&direct_parent_ids, &upstream_artifacts)
+                {
+                    let _ = git_worktree::capture_worktree_diff(&mut git_diff).await;
+                    structured.insert("git_sandbox".into(), serde_json::to_value(&git_diff)?);
+                }
+                let structured_data = if structured.is_empty() {
+                    None
+                } else {
+                    Some(Value::Object(structured))
+                };
+
                 if let Some(st) = run.node_states.get_mut(&node_id) {
                     st.status = NodeRunStatus::WaitingHuman;
                     st.iteration = next_iter;
                     st.output = Some(Artifact {
                         node_id: node_id.clone(),
                         content: draft.clone(),
-                        structured_data: None,
+                        structured_data,
                         cache_key: String::new(),
                         provider_used: None,
                         model_used: None,
@@ -924,6 +1179,41 @@ impl HarnessEngine {
         });
 
         Ok(run)
+    }
+
+    fn pause_for_budget(
+        &self,
+        run: &mut WorkflowRun,
+        node_id: &str,
+        budget_cap_usd: f64,
+        pending: &HashSet<String>,
+        event_tx: &broadcast::Sender<RunEvent>,
+    ) -> Result<()> {
+        let spent = run.total_cost_usd;
+        let instructions = format!(
+            "单次运行预算熔断已触发：已花费 ${spent:.4}，达到上限 ${budget_cap_usd:.2}。已挂起转为人工审核确认，可提高预算放行继续或拒绝停止。"
+        );
+        if let Some(st) = run.node_states.get_mut(node_id) {
+            st.status = NodeRunStatus::WaitingHuman;
+            st.review_feedback = Some(instructions.clone());
+            st.output = Some(Artifact {
+                node_id: node_id.to_string(),
+                content: instructions.clone(),
+                structured_data: Some(json!({
+                    "budget_exceeded": true,
+                    "spent_usd": spent,
+                    "budget_cap_usd": budget_cap_usd,
+                    "instructions": instructions,
+                })),
+                cache_key: String::new(),
+                provider_used: Some("baton-guard".into()),
+                model_used: Some("budget-cap".into()),
+                usage: UsageStats::default(),
+                iteration: st.iteration,
+                created_at: Utc::now(),
+            });
+        }
+        self.pause(run, node_id, pending, event_tx)
     }
 
     fn pause(
@@ -997,9 +1287,9 @@ impl HarnessEngine {
             return Err(anyhow!("Run '{run_id}' is not waiting for node '{node_id}'"));
         }
         validate_handoff(&run, &resume)?;
-        let graph = run.workflow_snapshot.clone().unwrap_or(graph);
+        let mut graph = run.workflow_snapshot.clone().unwrap_or(graph);
         let node = graph.nodes.iter().find(|n| n.id == node_id)
-            .ok_or_else(|| anyhow!("Checkpoint '{node_id}' not in workflow"))?;
+            .ok_or_else(|| anyhow!("Checkpoint '{node_id}' not in workflow"))?.clone();
         // Old records did not persist the pending set. Reconstruct it from unfinished states.
         let mut targets: HashSet<String> = run.pending_node_ids.take()
             .map(|ids| ids.into_iter().collect())
@@ -1007,7 +1297,17 @@ impl HarnessEngine {
                 NodeRunStatus::Pending | NodeRunStatus::Running | NodeRunStatus::RevisionRequested
             )).map(|st| st.node_id.clone()).collect());
         targets.remove(&node_id);
-        let state = &run.node_states[&node_id];
+        let state = run.node_states[&node_id].clone();
+        let previous_data = state
+            .output
+            .as_ref()
+            .and_then(|a| a.structured_data.as_ref())
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let is_budget_pause = previous_data.get("budget_exceeded") == Some(&Value::Bool(true));
+
+        let mut approved_feedback: Option<String> = None;
 
         let completion = if node.kind == NodeKind::Subflow {
             let previous = state.output.as_ref().ok_or_else(|| anyhow!("Missing subflow state"))?;
@@ -1026,9 +1326,10 @@ impl HarnessEngine {
                 child_graph.clone(), providers.clone(), child_id, decision, tx, cancel_rx.clone()
             )).await?;
             if finished.status == RunStatus::Cancelled {
+                discard_all_pending_worktrees(&mut run).await;
                 return Ok(self.mark_run_cancelled(&mut run, &event_tx));
             }
-            let (artifact, status, _) = match subflow_result(node, &child_graph, &finished,
+            let (artifact, status, _) = match subflow_result(&node, &child_graph, &finished,
                 &previous.cache_key, state.iteration)
             {
                 Ok(result) => result,
@@ -1057,13 +1358,38 @@ impl HarnessEngine {
             Some(artifact)
         } else {
             match resume.action {
+                HitlAction::Approve if is_budget_pause => {
+                    // User approved increasing budget cap: raise limit on snapshot and re-run this node.
+                    let bump = resume
+                        .budget_increase_usd
+                        .filter(|v| v.is_finite() && *v > 0.0)
+                        .unwrap_or_else(|| graph.max_budget_usd.max(1.0));
+                    graph.max_budget_usd = (run.total_cost_usd + bump).max(graph.max_budget_usd + bump);
+                    run.workflow_snapshot = Some(graph.clone());
+                    targets.insert(node_id.clone());
+                    None
+                }
                 HitlAction::Approve => {
                     let previous = state.output.as_ref();
-                    let mut data = previous.and_then(|a| a.structured_data.as_ref())
-                        .and_then(Value::as_object).cloned().unwrap_or_default();
+                    let mut data = previous_data;
                     if data.get("desktop_handoff") == Some(&Value::Bool(true)) {
                         data.remove("desktop_handoff");
                         data.remove("instructions");
+                    }
+                    if let Some(mut git_diff) = data
+                        .get("git_sandbox")
+                        .and_then(|v| serde_json::from_value::<GitSandboxDiff>(v.clone()).ok())
+                        .filter(|d| d.status == "pending")
+                    {
+                        let apply_summary = git_worktree::apply_worktree_changes(&git_diff).await?;
+                        git_diff.status = "applied".into();
+                        data.insert("git_sandbox".into(), serde_json::to_value(&git_diff)?);
+                        data.insert("git_apply_summary".into(), json!(apply_summary));
+                        mark_worktree_status_in_run(&mut run, &git_diff.worktree_path, "applied");
+                    }
+                    if let Some(fb) = resume.feedback.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                        data.insert("human_feedback".into(), json!(fb));
+                        approved_feedback = Some(fb.to_string());
                     }
                     data.insert("human_approved".into(), json!(true));
                     Some(Artifact {
@@ -1080,6 +1406,14 @@ impl HarnessEngine {
                     })
                 }
                 HitlAction::RejectAndRevise => {
+                    if let Some(git_diff) = previous_data
+                        .get("git_sandbox")
+                        .and_then(|v| serde_json::from_value::<GitSandboxDiff>(v.clone()).ok())
+                        .filter(|d| d.status == "pending")
+                    {
+                        let _ = git_worktree::discard_worktree(&git_diff).await;
+                        mark_worktree_status_in_run(&mut run, &git_diff.worktree_path, "discarded");
+                    }
                     let target_id = resume.reject_to_node_id.or_else(|| {
                         graph.edges.iter().find(|e| !e.is_feedback && e.target == node_id
                             && run.node_states.get(&e.source).is_some_and(|s| s.output.is_some()))
@@ -1096,12 +1430,24 @@ impl HarnessEngine {
                     targets.extend(path);
                     None
                 }
+                HitlAction::RejectAndDiscard => {
+                    discard_all_pending_worktrees(&mut run).await;
+                    if let Some(st) = run.node_states.get_mut(&node_id) {
+                        st.review_feedback = resume.feedback.clone().or_else(|| {
+                            Some("人工审核拒绝并已回滚清理沙盒工作区".into())
+                        });
+                    }
+                    return Ok(self.mark_run_cancelled(&mut run, &event_tx));
+                }
             }
         };
 
         if let Some(artifact) = completion {
             let st = run.node_states.get_mut(&node_id).unwrap();
             st.status = NodeRunStatus::Passed;
+            if approved_feedback.is_some() {
+                st.review_feedback = approved_feedback;
+            }
             st.history.push(artifact.clone());
             st.output = Some(artifact.clone());
             let _ = event_tx.send(RunEvent::NodeCompleted {
@@ -1141,6 +1487,7 @@ impl HarnessEngine {
         run_id: &str,
         event_tx: &broadcast::Sender<RunEvent>,
         force_rerun: bool,
+        allow_nonzero_exit: bool,
         cancel_rx: watch::Receiver<bool>,
     ) -> Result<(Artifact, NodeRunStatus, Option<String>)> {
         match node.kind {
@@ -1240,24 +1587,30 @@ impl HarnessEngine {
                 ))
             }
             NodeKind::Router => {
-                let input_lower = user_prompt.to_lowercase();
+                let primary_parent_art = direct_parent_ids
+                    .iter()
+                    .find_map(|id| upstream_artifacts.get(id));
                 let selected = node
                     .config
                     .routes
                     .iter()
-                    .find(|rule| {
-                        rule.keyword_pattern
-                            .split('|')
-                            .map(|s| s.trim().to_lowercase())
-                            .filter(|s| !s.is_empty())
-                            .any(|kw| input_lower.contains(&kw))
-                    })
+                    .find(|rule| evaluate_route_rule(rule, user_prompt, primary_parent_art))
                     .or_else(|| node.config.routes.first());
 
                 let (handle, label) = match selected {
                     Some(r) => (r.target_handle.clone(), r.label.clone()),
                     None => ("default".into(), "Default Route".into()),
                 };
+
+                let mut structured = json!({
+                    "selected_handle": handle,
+                    "selected_label": label
+                });
+                if let Some(git_diff) =
+                    find_upstream_pending_git_sandbox(direct_parent_ids, upstream_artifacts)
+                {
+                    structured["git_sandbox"] = serde_json::to_value(git_diff)?;
+                }
 
                 let content = format!(
                     "Router selected branch `{label}` (handle: `{handle}`)\n\n---\n{user_prompt}"
@@ -1266,10 +1619,7 @@ impl HarnessEngine {
                     Artifact {
                         node_id: node.id.clone(),
                         content,
-                        structured_data: Some(json!({
-                            "selected_handle": handle,
-                            "selected_label": label
-                        })),
+                        structured_data: Some(structured),
                         cache_key: cache_key.to_string(),
                         provider_used: Some("baton".into()),
                         model_used: Some("router".into()),
@@ -1288,11 +1638,45 @@ impl HarnessEngine {
                     .sandbox_command
                     .as_deref()
                     .map(baton_providers::secrets::resolve_env_placeholders);
-                let resolved_workdir = node
+                let mut resolved_workdir = node
                     .config
                     .sandbox_workdir
                     .as_deref()
                     .map(baton_providers::secrets::resolve_env_placeholders);
+
+                let mut active_git_sandbox =
+                    find_upstream_pending_git_sandbox(direct_parent_ids, upstream_artifacts);
+                if active_git_sandbox.is_none() && node.config.git_sandbox_enabled {
+                    let repo = node
+                        .config
+                        .git_repo_path
+                        .as_deref()
+                        .or(resolved_workdir.as_deref())
+                        .map(baton_providers::secrets::resolve_env_placeholders)
+                        .filter(|s| !s.trim().is_empty())
+                        .ok_or_else(|| {
+                            anyhow!("开启 Git Worktree 沙盒需要配置本地 Git 仓库路径")
+                        })?;
+                    active_git_sandbox = Some(
+                        git_worktree::prepare_worktree(
+                            &repo,
+                            node.config.git_base_branch.as_deref(),
+                            run_id,
+                            &node.id,
+                            iteration,
+                        )
+                        .await?,
+                    );
+                }
+                if let Some(diff) = active_git_sandbox.as_ref() {
+                    if resolved_workdir
+                        .as_deref()
+                        .is_none_or(|w| w.trim().is_empty() || w.trim() == diff.repo_path)
+                    {
+                        resolved_workdir = Some(diff.worktree_path.clone());
+                    }
+                }
+
                 let res = run_sandbox_extended(
                     &node.config.sandbox_mode,
                     &input_text,
@@ -1302,7 +1686,14 @@ impl HarnessEngine {
                     node.config.timeout_secs.unwrap_or(20),
                 )
                 .await?;
-                let status = if res.passed {
+                let mut structured = serde_json::to_value(&res)?;
+                if let Some(mut diff) = active_git_sandbox {
+                    let _ = git_worktree::capture_worktree_diff(&mut diff).await;
+                    if let Some(obj) = structured.as_object_mut() {
+                        obj.insert("git_sandbox".into(), serde_json::to_value(&diff)?);
+                    }
+                }
+                let status = if res.passed || allow_nonzero_exit {
                     NodeRunStatus::Passed
                 } else {
                     NodeRunStatus::Failed
@@ -1310,7 +1701,7 @@ impl HarnessEngine {
                 let artifact = Artifact {
                     node_id: node.id.clone(),
                     content: res.summary.clone(),
-                    structured_data: Some(serde_json::to_value(&res)?),
+                    structured_data: Some(structured),
                     cache_key: cache_key.to_string(),
                     provider_used: Some("baton-sandbox".into()),
                     model_used: Some(format!("{:?}", node.config.sandbox_mode)),
@@ -1321,7 +1712,7 @@ impl HarnessEngine {
                     iteration,
                     created_at: Utc::now(),
                 };
-                if !res.passed {
+                if !res.passed && !allow_nonzero_exit {
                     return Err(anyhow!(res.summary));
                 }
                 Ok((artifact, status, None))
@@ -1375,7 +1766,7 @@ impl HarnessEngine {
                     iteration,
                     created_at: Utc::now(),
                 };
-                if !res.passed {
+                if !res.passed && !allow_nonzero_exit {
                     return Err(anyhow!(res.summary));
                 }
                 Ok((artifact, NodeRunStatus::Passed, None))
@@ -1435,6 +1826,7 @@ impl HarnessEngine {
                             domain_hint: hint,
                             iteration,
                             images: imgs,
+                            workdir: None,
                         };
                         let res = gw.complete_with_fallback(&provider, &req, None, None).await;
                         (idx, cand, res)
@@ -1528,6 +1920,7 @@ impl HarnessEngine {
                                 domain_hint: node.domain_tag.clone(),
                                 iteration,
                                 images: vec![],
+                                workdir: None,
                             };
                             {
                                 let jresp = self.gateway.complete_with_fallback(judge_prov, &jreq, None, None).await?;
@@ -1668,6 +2061,38 @@ impl HarnessEngine {
                     }
                 });
 
+                let mut active_git_sandbox = if node.config.git_sandbox_enabled {
+                    let configured_repo = node
+                        .config
+                        .git_repo_path
+                        .as_deref()
+                        .map(baton_providers::secrets::resolve_env_placeholders)
+                        .filter(|s| !s.trim().is_empty());
+                    let existing = find_upstream_pending_git_sandbox(
+                        direct_parent_ids,
+                        upstream_artifacts,
+                    );
+                    if let Some(prev) = existing {
+                        Some(prev)
+                    } else {
+                        let repo = configured_repo.ok_or_else(|| {
+                            anyhow!("开启 Git Worktree 沙盒保护需要填写本地 Git 仓库路径（可使用 ${{WORKSPACE}}）")
+                        })?;
+                        Some(
+                            git_worktree::prepare_worktree(
+                                &repo,
+                                node.config.git_base_branch.as_deref(),
+                                run_id,
+                                &node.id,
+                                iteration,
+                            )
+                            .await?,
+                        )
+                    }
+                } else {
+                    None
+                };
+
                 let images = collect_upstream_images(upstream_artifacts);
                 let req = CompletionRequest {
                     model: model.clone(),
@@ -1678,6 +2103,9 @@ impl HarnessEngine {
                     domain_hint: format!("{} {}", node.domain_tag, node.label),
                     iteration,
                     images,
+                    workdir: active_git_sandbox
+                        .as_ref()
+                        .map(|d| std::path::PathBuf::from(&d.worktree_path)),
                 };
 
                 let response = self
@@ -1691,11 +2119,20 @@ impl HarnessEngine {
                 // Keep the draft empty until a human supplies the actual output.
                 let handoff = providers.get(&resp.provider_id)
                     .is_some_and(|p| p.kind == baton_schema::ProviderKind::AgentDesktop);
-                let structured_data = if handoff {
+                let mut structured_data = if handoff {
                     Some(json!({ "desktop_handoff": true, "instructions": resp.content }))
                 } else {
                     extract_json_object(&resp.content)
                 };
+                if let Some(ref mut diff) = active_git_sandbox {
+                    let _ = git_worktree::capture_worktree_diff(diff).await;
+                    let mut map = structured_data
+                        .take()
+                        .and_then(|v| v.as_object().cloned())
+                        .unwrap_or_default();
+                    map.insert("git_sandbox".into(), serde_json::to_value(&diff)?);
+                    structured_data = Some(Value::Object(map));
+                }
                 Ok((
                     Artifact {
                         node_id: node.id.clone(),
@@ -1855,7 +2292,7 @@ fn edge_active(
         return false;
     }
     let meta = state.output.as_ref().and_then(|a| a.structured_data.as_ref());
-    match nodes.get(&edge.source).map(|n| &n.kind) {
+    let base_active = match nodes.get(&edge.source).map(|n| &n.kind) {
         Some(NodeKind::Router) => match edge.source_handle.as_deref().filter(|h| !h.is_empty()) {
             Some(handle) => meta.and_then(|v| v["selected_handle"].as_str()) == Some(handle),
             None => true,
@@ -1863,7 +2300,281 @@ fn edge_active(
         Some(NodeKind::Subflow) => !meta.and_then(|v| v["boundary_outputs"].get(&edge.id))
             .is_some_and(Value::is_null),
         _ => true,
+    };
+    if !base_active {
+        return false;
     }
+    if let Some(cond) = edge.condition.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        return evaluate_edge_condition(cond, state);
+    }
+    true
+}
+
+fn has_repair_loop(graph: &WorkflowGraph, node: &WorkflowNode) -> bool {
+    node.config
+        .retry_target_node_id
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty())
+        || graph
+            .edges
+            .iter()
+            .any(|e| e.is_feedback && e.source == node.id)
+}
+
+fn has_exit_code_downstream(graph: &WorkflowGraph, node_id: &str) -> bool {
+    graph.edges.iter().any(|e| {
+        if e.is_feedback || e.source != node_id {
+            return false;
+        }
+        if e.condition
+            .as_deref()
+            .is_some_and(|c| !c.trim().is_empty())
+        {
+            return true;
+        }
+        graph.nodes.iter().any(|n| {
+            n.id == e.target
+                && n.kind == NodeKind::Router
+                && n.config
+                    .routes
+                    .iter()
+                    .any(|r| r.condition_kind == RouteConditionKind::ExitCode)
+        })
+    })
+}
+
+fn find_upstream_pending_git_sandbox(
+    direct_parent_ids: &[String],
+    upstream: &HashMap<String, Artifact>,
+) -> Option<GitSandboxDiff> {
+    let extract = |art: &Artifact| -> Option<GitSandboxDiff> {
+        art.structured_data
+            .as_ref()
+            .and_then(|v| v.get("git_sandbox"))
+            .and_then(|v| serde_json::from_value::<GitSandboxDiff>(v.clone()).ok())
+            .filter(|d| d.status == "pending")
+    };
+    for id in direct_parent_ids {
+        if let Some(art) = upstream.get(id) {
+            if let Some(diff) = extract(art) {
+                return Some(diff);
+            }
+        }
+    }
+    let mut keys: Vec<_> = upstream.keys().collect();
+    keys.sort();
+    for id in keys {
+        if let Some(diff) = extract(&upstream[id]) {
+            return Some(diff);
+        }
+    }
+    None
+}
+
+fn mark_worktree_status_in_run(run: &mut WorkflowRun, worktree_path: &str, new_status: &str) {
+    for st in run.node_states.values_mut() {
+        if let Some(art) = st.output.as_mut() {
+            if let Some(obj) = art.structured_data.as_mut().and_then(Value::as_object_mut) {
+                if let Some(gs) = obj.get_mut("git_sandbox").and_then(Value::as_object_mut) {
+                    if gs.get("worktree_path").and_then(Value::as_str) == Some(worktree_path) {
+                        gs.insert("status".into(), json!(new_status));
+                    }
+                }
+            }
+        }
+    }
+}
+
+async fn discard_all_pending_worktrees(run: &mut WorkflowRun) {
+    let mut seen = HashSet::new();
+    let mut to_discard = Vec::new();
+    for st in run.node_states.values() {
+        if let Some(diff) = st
+            .output
+            .as_ref()
+            .and_then(|a| a.structured_data.as_ref())
+            .and_then(|v| v.get("git_sandbox"))
+            .and_then(|v| serde_json::from_value::<GitSandboxDiff>(v.clone()).ok())
+            .filter(|d| d.status == "pending")
+        {
+            if seen.insert(diff.worktree_path.clone()) {
+                to_discard.push(diff);
+            }
+        }
+    }
+    for diff in to_discard {
+        let _ = git_worktree::discard_worktree(&diff).await;
+        mark_worktree_status_in_run(run, &diff.worktree_path, "discarded");
+    }
+}
+
+fn evaluate_route_rule(
+    rule: &baton_schema::RouteRule,
+    user_prompt: &str,
+    upstream_artifact: Option<&Artifact>,
+) -> bool {
+    let pattern = rule.keyword_pattern.trim();
+    match rule.condition_kind {
+        RouteConditionKind::Keyword => {
+            let input_lower = user_prompt.to_lowercase();
+            pattern
+                .split('|')
+                .map(|s| s.trim().to_lowercase())
+                .filter(|s| !s.is_empty())
+                .any(|kw| input_lower.contains(&kw))
+        }
+        RouteConditionKind::ExitCode => {
+            let exit_code = upstream_artifact
+                .and_then(|a| a.structured_data.as_ref())
+                .and_then(|v| v.get("exit_code"))
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            compare_exit_code(pattern, exit_code)
+        }
+        RouteConditionKind::Regex => {
+            if pattern.is_empty() {
+                return false;
+            }
+            regex::Regex::new(pattern)
+                .map(|re| re.is_match(user_prompt))
+                .unwrap_or(false)
+        }
+        RouteConditionKind::JsonField => {
+            let data = upstream_artifact.and_then(|a| a.structured_data.as_ref());
+            evaluate_json_condition(pattern, data)
+        }
+    }
+}
+
+fn evaluate_edge_condition(cond: &str, state: &NodeRunState) -> bool {
+    let trimmed = cond.trim();
+    let lower = trimmed.to_lowercase();
+    let data = state.output.as_ref().and_then(|a| a.structured_data.as_ref());
+    let content = state
+        .output
+        .as_ref()
+        .map(|a| a.content.as_str())
+        .unwrap_or("");
+
+    if lower == "pass" || lower == "ok" || lower == "success" {
+        if let Some(passed) = data.and_then(|v| v.get("passed")).and_then(Value::as_bool) {
+            return passed;
+        }
+        if let Some(code) = data.and_then(|v| v.get("exit_code")).and_then(Value::as_i64) {
+            return code == 0;
+        }
+        return state.status == NodeRunStatus::Passed;
+    }
+    if lower == "fail" || lower == "error" {
+        if let Some(passed) = data.and_then(|v| v.get("passed")).and_then(Value::as_bool) {
+            return !passed;
+        }
+        if let Some(code) = data.and_then(|v| v.get("exit_code")).and_then(Value::as_i64) {
+            return code != 0;
+        }
+        return state.status == NodeRunStatus::Failed;
+    }
+    if let Some(expr) = trimmed
+        .strip_prefix("exit_code")
+        .or_else(|| trimmed.strip_prefix("EXIT_CODE"))
+    {
+        let code = data
+            .and_then(|v| v.get("exit_code"))
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        return compare_exit_code(expr.trim(), code);
+    }
+    if let Some(pat) = trimmed.strip_prefix("regex:") {
+        return regex::Regex::new(pat.trim())
+            .map(|re| re.is_match(content))
+            .unwrap_or(false);
+    }
+    if let Some(expr) = trimmed.strip_prefix("json:") {
+        return evaluate_json_condition(expr.trim(), data);
+    }
+    if let Some(sub) = trimmed.strip_prefix("contains:") {
+        return content.to_lowercase().contains(&sub.trim().to_lowercase());
+    }
+    // Fallback: keyword substring check
+    content.to_lowercase().contains(&lower)
+}
+
+fn compare_exit_code(expr: &str, code: i64) -> bool {
+    let e = expr.trim();
+    if let Some(rhs) = e.strip_prefix("==") {
+        rhs.trim().parse::<i64>().is_ok_and(|n| code == n)
+    } else if let Some(rhs) = e.strip_prefix("!=") {
+        rhs.trim().parse::<i64>().is_ok_and(|n| code != n)
+    } else if let Some(rhs) = e.strip_prefix(">=") {
+        rhs.trim().parse::<i64>().is_ok_and(|n| code >= n)
+    } else if let Some(rhs) = e.strip_prefix("<=") {
+        rhs.trim().parse::<i64>().is_ok_and(|n| code <= n)
+    } else if let Some(rhs) = e.strip_prefix('>') {
+        rhs.trim().parse::<i64>().is_ok_and(|n| code > n)
+    } else if let Some(rhs) = e.strip_prefix('<') {
+        rhs.trim().parse::<i64>().is_ok_and(|n| code < n)
+    } else if let Ok(n) = e.parse::<i64>() {
+        code == n
+    } else {
+        false
+    }
+}
+
+fn evaluate_json_condition(expr: &str, data: Option<&Value>) -> bool {
+    let Some(root) = data else {
+        return false;
+    };
+    let ops = ["==", "!=", ">=", "<=", ">", "<"];
+    for op in ops {
+        if let Some((lhs, rhs)) = expr.split_once(op) {
+            let field_val = lookup_json_path(root, lhs.trim());
+            let Some(val) = field_val else {
+                return op == "!=";
+            };
+            let rhs = rhs.trim().trim_matches('"').trim_matches('\'');
+            return match op {
+                "==" => match val {
+                    Value::String(s) => s.eq_ignore_ascii_case(rhs),
+                    Value::Bool(b) => rhs.eq_ignore_ascii_case(if *b { "true" } else { "false" }),
+                    Value::Number(n) => rhs
+                        .parse::<f64>()
+                        .ok()
+                        .and_then(|r| n.as_f64().map(|l| (l - r).abs() < 1e-9))
+                        .unwrap_or(false),
+                    _ => val.to_string() == rhs,
+                },
+                "!=" => !evaluate_json_condition(&format!("{}=={}", lhs.trim(), rhs), data),
+                ">=" | "<=" | ">" | "<" => {
+                    let (Some(l), Ok(r)) = (val.as_f64(), rhs.parse::<f64>()) else {
+                        return false;
+                    };
+                    match op {
+                        ">=" => l >= r,
+                        "<=" => l <= r,
+                        ">" => l > r,
+                        "<" => l < r,
+                        _ => false,
+                    }
+                }
+                _ => false,
+            };
+        }
+    }
+    match lookup_json_path(root, expr.trim()) {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|x| x != 0.0),
+        Some(Value::String(s)) => !s.trim().is_empty(),
+        Some(Value::Null) | None => false,
+        Some(_) => true,
+    }
+}
+
+fn lookup_json_path<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
+    let mut cur = root;
+    for part in path.split('.').filter(|p| !p.is_empty()) {
+        cur = cur.get(part)?;
+    }
+    Some(cur)
 }
 
 /// Templates may name an indirect parent, but unrelated completed branches, including
@@ -1952,6 +2663,7 @@ fn prepare_child_inputs(
                 graph.edges.push(WorkflowEdge {
                     id: format!("{id}_{root}"), source: id.clone(), target: root,
                     source_handle: None, target_handle: None, label: None, is_feedback: false,
+                    condition: None,
                 });
             }
         }
@@ -2327,8 +3039,7 @@ mod tests {
             assert_eq!(draft.structured_data.as_ref().unwrap()["waiting_node_id"], waiting);
             let resume = HitlResumeRequest {
                 action: HitlAction::Approve, node_id: "pack".into(),
-                edited_content: Some(edit.into()), feedback: None, reject_to_node_id: None,
-            };
+                edited_content: Some(edit.into()), feedback: None, reject_to_node_id: None, budget_increase_usd: None };
             run = engine.resume_hitl(outer.clone(), mock_providers(), &run.id, resume,
                 broadcast::channel(16).0, cancel.clone()).await.unwrap();
         }
@@ -2460,11 +3171,11 @@ mod tests {
                 },
             ],
             edges: vec![
-                WorkflowEdge { id: "e1".into(), source: "in".into(), target: "code".into(), source_handle: None, target_handle: None, label: None, is_feedback: false },
-                WorkflowEdge { id: "e2".into(), source: "code".into(), target: "sandbox".into(), source_handle: None, target_handle: None, label: None, is_feedback: false },
-                WorkflowEdge { id: "e3".into(), source: "sandbox".into(), target: "paper".into(), source_handle: None, target_handle: None, label: None, is_feedback: false },
-                WorkflowEdge { id: "e4".into(), source: "paper".into(), target: "critic".into(), source_handle: None, target_handle: None, label: None, is_feedback: false },
-                WorkflowEdge { id: "e5".into(), source: "critic".into(), target: "paper".into(), source_handle: None, target_handle: None, label: Some("Revise".into()), is_feedback: true },
+                WorkflowEdge { id: "e1".into(), source: "in".into(), target: "code".into(), source_handle: None, target_handle: None, label: None, is_feedback: false, condition: None },
+                WorkflowEdge { id: "e2".into(), source: "code".into(), target: "sandbox".into(), source_handle: None, target_handle: None, label: None, is_feedback: false, condition: None },
+                WorkflowEdge { id: "e3".into(), source: "sandbox".into(), target: "paper".into(), source_handle: None, target_handle: None, label: None, is_feedback: false, condition: None },
+                WorkflowEdge { id: "e4".into(), source: "paper".into(), target: "critic".into(), source_handle: None, target_handle: None, label: None, is_feedback: false, condition: None },
+                WorkflowEdge { id: "e5".into(), source: "critic".into(), target: "paper".into(), source_handle: None, target_handle: None, label: Some("Revise".into()), is_feedback: true, condition: None },
             ],
         };
 
@@ -2539,10 +3250,10 @@ mod tests {
                 },
             ],
             edges: vec![
-                WorkflowEdge { id: "e1".into(), source: "in".into(), target: "fe".into(), source_handle: None, target_handle: None, label: None, is_feedback: false },
-                WorkflowEdge { id: "e2".into(), source: "in".into(), target: "be".into(), source_handle: None, target_handle: None, label: None, is_feedback: false },
-                WorkflowEdge { id: "e3".into(), source: "fe".into(), target: "merge".into(), source_handle: None, target_handle: None, label: None, is_feedback: false },
-                WorkflowEdge { id: "e4".into(), source: "be".into(), target: "merge".into(), source_handle: None, target_handle: None, label: None, is_feedback: false },
+                WorkflowEdge { id: "e1".into(), source: "in".into(), target: "fe".into(), source_handle: None, target_handle: None, label: None, is_feedback: false, condition: None },
+                WorkflowEdge { id: "e2".into(), source: "in".into(), target: "be".into(), source_handle: None, target_handle: None, label: None, is_feedback: false, condition: None },
+                WorkflowEdge { id: "e3".into(), source: "fe".into(), target: "merge".into(), source_handle: None, target_handle: None, label: None, is_feedback: false, condition: None },
+                WorkflowEdge { id: "e4".into(), source: "be".into(), target: "merge".into(), source_handle: None, target_handle: None, label: None, is_feedback: false, condition: None },
             ],
         };
 
@@ -2574,5 +3285,337 @@ mod tests {
             .unwrap();
         let _ = cancel_trigger.await;
         assert_eq!(cancelled.status, RunStatus::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn hitl_approve_injects_feedback_and_targeted_reject_preserves_history() {
+        let engine = HarnessEngine::new(Arc::new(MemoryStore::new()));
+        let graph = sample_graph(
+            "hitl-feedback",
+            vec![
+                sample_node("in", "input", json!({"input_text": "initial spec"})),
+                sample_node("step_a", "prompt_template", json!({"user_template": "A: {{ input }} | fb={{ revision_feedback }}"})),
+                sample_node("step_b", "prompt_template", json!({"user_template": "B: {{ step_a.output }}"})),
+                sample_node("review", "human_checkpoint", json!({})),
+                sample_node("final", "prompt_template", json!({"user_template": "FINAL: {{ review.output }}"})),
+            ],
+            &[("in", "step_a"), ("step_a", "step_b"), ("step_b", "review"), ("review", "final")],
+        );
+
+        let paused = sample_run(&engine, &graph).await;
+        assert_eq!(paused.status, RunStatus::WaitingHuman);
+        assert_eq!(paused.node_states["review"].status, NodeRunStatus::WaitingHuman);
+
+        // 1. Targeted send-back to `step_a` (skipping over `step_b`)
+        let (_cancel_tx, cancel_rx) = watch::channel(false);
+        let rejected = engine
+            .resume_hitl(
+                graph.clone(),
+                mock_providers(),
+                &paused.id,
+                HitlResumeRequest {
+                    node_id: "review".into(),
+                    action: HitlAction::RejectAndRevise,
+                    edited_content: None,
+                    feedback: Some("补齐安全约束".into()),
+                    reject_to_node_id: Some("step_a".into()),
+                    budget_increase_usd: None,
+                },
+                broadcast::channel(32).0,
+                cancel_rx.clone(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rejected.status, RunStatus::WaitingHuman);
+        assert!(rejected.node_states["step_a"].history.len() >= 2);
+        assert!(rejected.node_states["step_a"]
+            .output
+            .as_ref()
+            .unwrap()
+            .content
+            .contains("补齐安全约束"));
+
+        // 2. Approve with edited content + natural-language annotation injected into downstream `final`
+        let done = engine
+            .resume_hitl(
+                graph.clone(),
+                mock_providers(),
+                &rejected.id,
+                HitlResumeRequest {
+                    node_id: "review".into(),
+                    action: HitlAction::Approve,
+                    edited_content: Some("Edited Draft V2".into()),
+                    feedback: Some("请突出高并发风险".into()),
+                    reject_to_node_id: None,
+                    budget_increase_usd: None,
+                },
+                broadcast::channel(32).0,
+                cancel_rx,
+            )
+            .await
+            .unwrap();
+        assert_eq!(done.status, RunStatus::Completed);
+        let final_out = &done.node_states["final"].output.as_ref().unwrap().content;
+        assert!(final_out.contains("Edited Draft V2"), "final_out={final_out}");
+        assert!(final_out.contains("请突出高并发风险"), "final_out={final_out}");
+    }
+
+    #[tokio::test]
+    async fn conditional_routing_supports_exit_code_regex_and_json_fields() {
+        let engine = HarnessEngine::new(Arc::new(MemoryStore::new()));
+        let mut graph: WorkflowGraph = serde_json::from_value(json!({
+            "id": "cond-routing",
+            "name": "cond-routing",
+            "nodes": [
+                sample_node("check", "code_sandbox", json!({
+                    "sandbox_mode": "shell_command",
+                    "sandbox_command": "echo 'ERR_42' >&2; exit 2"
+                })),
+                sample_node("route", "router", json!({
+                    "routes": [
+                        {"label": "OK", "keyword_pattern": "==0", "target_handle": "ok", "condition_kind": "exit_code"},
+                        {"label": "FAIL", "keyword_pattern": "!=0", "target_handle": "fail", "condition_kind": "exit_code"}
+                    ]
+                })),
+                sample_node("on_ok", "prompt_template", json!({"user_template": "PASSED"})),
+                sample_node("on_fail", "prompt_template", json!({"user_template": "FAILED_BRANCH"}))
+            ],
+            "edges": [
+                {"id": "e1", "source": "check", "target": "route"},
+                {"id": "e2", "source": "route", "target": "on_ok", "source_handle": "ok"},
+                {"id": "e3", "source": "route", "target": "on_fail", "source_handle": "fail"}
+            ],
+            "created_at": Utc::now(),
+            "updated_at": Utc::now()
+        }))
+        .unwrap();
+
+        let done = sample_run(&engine, &graph).await;
+        assert_eq!(done.status, RunStatus::Completed);
+        assert_eq!(done.node_states["on_ok"].status, NodeRunStatus::Skipped);
+        assert_eq!(done.node_states["on_fail"].status, NodeRunStatus::Passed);
+
+        // Also test edge-level `regex:` and `json:` predicates directly
+        graph.edges[1].condition = Some("regex:NONEXISTENT".into());
+        assert!(!evaluate_edge_condition("exit_code==0", &done.node_states["check"]));
+        assert!(evaluate_edge_condition("exit_code!=0", &done.node_states["check"]));
+        assert!(evaluate_edge_condition("regex:ERR_\\d+", &done.node_states["check"]));
+        assert!(evaluate_edge_condition("json:passed==false", &done.node_states["check"]));
+    }
+
+    #[tokio::test]
+    async fn controlled_repair_loop_and_budget_cap_suspend_to_human_review() {
+        let engine = HarnessEngine::new(Arc::new(MemoryStore::new()));
+        // 1. Auto-repair loop hits max_iterations=2 and suspends to WaitingHuman instead of looping forever
+        let repair_graph: WorkflowGraph = serde_json::from_value(json!({
+            "id": "repair-cap",
+            "name": "repair-cap",
+            "nodes": [
+                sample_node("in", "input", json!({"input_text": "fix bug"})),
+                sample_node("coder", "prompt_template", json!({"user_template": "attempt fb={{ revision_feedback }}"})),
+                sample_node("lint", "code_sandbox", json!({
+                    "sandbox_mode": "shell_command",
+                    "sandbox_command": "echo 'lint error' >&2; exit 1",
+                    "max_iterations": 2,
+                    "retry_target_node_id": "coder"
+                }))
+            ],
+            "edges": [
+                {"id": "e1", "source": "in", "target": "coder"},
+                {"id": "e2", "source": "coder", "target": "lint"},
+                {"id": "e3", "source": "lint", "target": "coder", "is_feedback": true}
+            ],
+            "created_at": Utc::now(),
+            "updated_at": Utc::now()
+        }))
+        .unwrap();
+
+        let paused = sample_run(&engine, &repair_graph).await;
+        assert_eq!(paused.status, RunStatus::WaitingHuman);
+        assert_eq!(paused.node_states["lint"].status, NodeRunStatus::WaitingHuman);
+        assert_eq!(paused.node_states["lint"].iteration, 2);
+        assert!(paused.node_states["coder"].history.len() >= 2);
+
+        // 2. Budget Cap exceeded suspends to WaitingHuman; approving with budget increase resumes and completes!
+        let budget_graph: WorkflowGraph = serde_json::from_value(json!({
+            "id": "budget-cap",
+            "name": "budget-cap",
+            "max_budget_usd": 0.00001,
+            "nodes": [
+                sample_node("in", "input", json!({"input_text": "task"})),
+                sample_node("llm1", "llm_expert", json!({"provider_id": "mock-demo", "model": "gpt-6.3-astra-demo"})),
+                sample_node("llm2", "llm_expert", json!({"provider_id": "mock-demo", "model": "claude-opus-5.6-demo"}))
+            ],
+            "edges": [
+                {"id": "e1", "source": "in", "target": "llm1"},
+                {"id": "e2", "source": "llm1", "target": "llm2"}
+            ],
+            "created_at": Utc::now(),
+            "updated_at": Utc::now()
+        }))
+        .unwrap();
+        let mut providers = mock_providers();
+        // Give mock provider a tiny nonzero cost via non-mock? Actually Mock has $0 cost,
+        // so seed a run with pre-spent total_cost_usd >= max_budget_usd to test budget pause deterministically.
+        let req = StartRunRequest::default();
+        let (mut run, targets) = engine.prepare_run(&budget_graph, &req).unwrap();
+        run.total_cost_usd = 0.05;
+        let budget_paused = engine
+            .execute_run(budget_graph.clone(), providers.clone(), run, targets, req, broadcast::channel(32).0)
+            .await
+            .unwrap();
+        assert_eq!(budget_paused.status, RunStatus::WaitingHuman);
+        assert_eq!(budget_paused.node_states["llm1"].status, NodeRunStatus::WaitingHuman);
+        assert_eq!(
+            budget_paused.node_states["llm1"]
+                .output
+                .as_ref()
+                .unwrap()
+                .structured_data
+                .as_ref()
+                .unwrap()["budget_exceeded"],
+            json!(true)
+        );
+
+        let (_tx, cancel_rx) = watch::channel(false);
+        let resumed = engine
+            .resume_hitl(
+                budget_graph,
+                providers.drain().collect(),
+                &budget_paused.id,
+                HitlResumeRequest {
+                    node_id: "llm1".into(),
+                    action: HitlAction::Approve,
+                    edited_content: None,
+                    feedback: None,
+                    reject_to_node_id: None,
+                    budget_increase_usd: Some(2.0),
+                },
+                broadcast::channel(32).0,
+                cancel_rx,
+            )
+            .await
+            .unwrap();
+        assert_eq!(resumed.status, RunStatus::Completed);
+        assert_eq!(resumed.node_states["llm1"].status, NodeRunStatus::Passed);
+        assert_eq!(resumed.node_states["llm2"].status, NodeRunStatus::Passed);
+    }
+
+    #[tokio::test]
+    async fn git_worktree_sandbox_diff_review_applies_and_discards_cleanly() {
+        let repo = std::env::temp_dir().join(format!("baton-eng-git-{}", uuid::Uuid::new_v4()));
+        tokio::fs::create_dir_all(&repo).await.unwrap();
+        for args in [
+            vec!["init"],
+            vec!["config", "user.email", "baton@local"],
+            vec!["config", "user.name", "Baton"],
+        ] {
+            assert!(tokio::process::Command::new("git")
+                .args(&args)
+                .current_dir(&repo)
+                .status()
+                .await
+                .unwrap()
+                .success());
+        }
+        tokio::fs::write(repo.join("app.txt"), "v1\n").await.unwrap();
+        for args in [vec!["add", "."], vec!["commit", "-m", "init"]] {
+            assert!(tokio::process::Command::new("git")
+                .args(&args)
+                .current_dir(&repo)
+                .status()
+                .await
+                .unwrap()
+                .success());
+        }
+
+        let engine = HarnessEngine::new(Arc::new(MemoryStore::new()));
+        let graph: WorkflowGraph = serde_json::from_value(json!({
+            "id": "git-sandbox-wf",
+            "name": "git-sandbox-wf",
+            "nodes": [
+                sample_node("edit", "code_sandbox", json!({
+                    "sandbox_mode": "shell_command",
+                    "sandbox_command": "printf 'v2-from-worktree\\n' > app.txt",
+                    "git_sandbox_enabled": true,
+                    "git_repo_path": repo.to_string_lossy()
+                })),
+                sample_node("review", "human_checkpoint", json!({
+                    "hitl_instructions": "审阅代码 Diff"
+                }))
+            ],
+            "edges": [{"id": "e1", "source": "edit", "target": "review"}],
+            "created_at": Utc::now(),
+            "updated_at": Utc::now()
+        }))
+        .unwrap();
+
+        // 1. Run -> pauses at review with captured unified diff, main repo STILL untouched (v1)
+        let paused1 = sample_run(&engine, &graph).await;
+        assert_eq!(paused1.status, RunStatus::WaitingHuman);
+        let diff_json = &paused1.node_states["review"]
+            .output
+            .as_ref()
+            .unwrap()
+            .structured_data
+            .as_ref()
+            .unwrap()["git_sandbox"];
+        assert!(diff_json["unified_diff"]
+            .as_str()
+            .unwrap()
+            .contains("v2-from-worktree"));
+        assert_eq!(tokio::fs::read_to_string(repo.join("app.txt")).await.unwrap(), "v1\n");
+
+        // Reject & Discard -> cleans up worktree, main repo stays v1
+        let (_tx, cancel_rx) = watch::channel(false);
+        let discarded = engine
+            .resume_hitl(
+                graph.clone(),
+                mock_providers(),
+                &paused1.id,
+                HitlResumeRequest {
+                    node_id: "review".into(),
+                    action: HitlAction::RejectAndDiscard,
+                    edited_content: None,
+                    feedback: Some("不要改动".into()),
+                    reject_to_node_id: None,
+                    budget_increase_usd: None,
+                },
+                broadcast::channel(32).0,
+                cancel_rx.clone(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(discarded.status, RunStatus::Cancelled);
+        assert_eq!(tokio::fs::read_to_string(repo.join("app.txt")).await.unwrap(), "v1\n");
+
+        // 2. Run again -> Approve -> applies patch cleanly to main repo!
+        let paused2 = sample_run(&engine, &graph).await;
+        assert_eq!(paused2.status, RunStatus::WaitingHuman);
+        let approved = engine
+            .resume_hitl(
+                graph,
+                mock_providers(),
+                &paused2.id,
+                HitlResumeRequest {
+                    node_id: "review".into(),
+                    action: HitlAction::Approve,
+                    edited_content: None,
+                    feedback: None,
+                    reject_to_node_id: None,
+                    budget_increase_usd: None,
+                },
+                broadcast::channel(32).0,
+                cancel_rx,
+            )
+            .await
+            .unwrap();
+        assert_eq!(approved.status, RunStatus::Completed);
+        assert_eq!(
+            tokio::fs::read_to_string(repo.join("app.txt")).await.unwrap(),
+            "v2-from-worktree\n"
+        );
+
+        let _ = tokio::fs::remove_dir_all(&repo).await;
     }
 }

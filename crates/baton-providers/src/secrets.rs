@@ -552,6 +552,12 @@ fn collect_graph_path_roots(wf: &WorkflowGraph, roots: &mut Vec<String>) {
                 roots.push(trimmed);
             }
         }
+        if let Some(repo) = node.config.git_repo_path.as_deref() {
+            let trimmed = trim_trailing_sep(repo.trim());
+            if is_absolute_host_path(&trimmed) && !roots.contains(&trimmed) {
+                roots.push(trimmed);
+            }
+        }
         for att in &node.config.attachments {
             if let Some(sp) = att.source_path.as_deref() {
                 let trimmed = trim_trailing_sep(sp.trim());
@@ -617,6 +623,9 @@ fn sanitize_graph_recursive(
         }
         if let Some(wd) = node.config.sandbox_workdir.as_mut() {
             sanitize_field(wd, &format!("{nid}.sandbox_workdir"), roots, report, seen);
+        }
+        if let Some(repo) = node.config.git_repo_path.as_mut() {
+            sanitize_field(repo, &format!("{nid}.git_repo_path"), roots, report, seen);
         }
         if let Some(ep) = node.config.tool_endpoint.as_mut() {
             sanitize_field(ep, &format!("{nid}.tool_endpoint"), roots, report, seen);

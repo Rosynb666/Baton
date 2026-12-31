@@ -711,9 +711,11 @@ export default function App() {
   const handleResumeHitl = useCallback(
     async (
       nodeId: string,
-      action: 'approve' | 'reject_and_revise',
+      action: 'approve' | 'reject_and_revise' | 'reject_and_discard',
       editedContent?: string,
-      feedback?: string
+      feedback?: string,
+      rejectToNodeId?: string | null,
+      budgetIncreaseUsd?: number | null
     ) => {
       if (
         !activeRun ||
@@ -735,6 +737,8 @@ export default function App() {
           action,
           edited_content: editedContent ?? null,
           feedback: feedback ?? null,
+          reject_to_node_id: rejectToNodeId ?? null,
+          budget_increase_usd: budgetIncreaseUsd ?? null,
         });
         if (runEpoch.current !== epoch) return;
         const resumed: WorkflowRun = { ...activeRun, status: 'running' };
@@ -746,7 +750,15 @@ export default function App() {
         subscribeRun(resumed);
         pushLog(
           'info',
-          action === 'approve' ? `已确认放行 ${nodeId}，继续执行下游` : '已将意见打回上游节点修订'
+          action === 'approve'
+            ? feedback?.trim()
+              ? `已附带批注放行 ${nodeId}，继续执行下游`
+              : `已确认放行 ${nodeId}，继续执行下游`
+            : action === 'reject_and_discard'
+              ? `已拒绝 ${nodeId} 并回滚清理沙盒工作区`
+              : rejectToNodeId
+                ? `已将意见定点打回 ${rejectToNodeId} 重新执行`
+                : '已将意见打回上游节点修订'
         );
       } catch (e) {
         if (runEpoch.current === epoch) pushLog('err', `恢复执行失败：${(e as Error).message}`);

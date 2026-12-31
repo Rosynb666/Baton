@@ -475,6 +475,7 @@ async fn generate_dag_via_llm(
         domain_hint: "architecture".into(),
         iteration: 1,
         images: vec![],
+        workdir: None,
     };
     let resp = state
         .engine
@@ -576,6 +577,7 @@ async fn generate_dag_via_llm(
                     target_handle: None,
                     label: item["label"].as_str().map(String::from),
                     is_feedback: item["is_feedback"].as_bool().unwrap_or(false),
+                    condition: item["condition"].as_str().map(String::from),
                 });
             }
         }
@@ -667,15 +669,15 @@ fn synthesize_smart_dag(goal: &str, presets: &[PromptPreset]) -> (WorkflowGraph,
             position: Position { x: 680.0, y: 220.0 },
             config: NodeConfig { sandbox_mode: SandboxMode::PythonExec, timeout_secs: Some(20), enable_cache: true, ..Default::default() },
         });
-        edges.push(WorkflowEdge { id: "ge-1".into(), source: "gen_input".into(), target: "quant_eda".into(), source_handle: None, target_handle: None, label: Some("数据清洗".into()), is_feedback: false });
-        edges.push(WorkflowEdge { id: "ge-2".into(), source: "gen_input".into(), target: "quant_model".into(), source_handle: None, target_handle: None, label: Some("回测建模".into()), is_feedback: false });
-        edges.push(WorkflowEdge { id: "ge-3".into(), source: "quant_model".into(), target: "quant_sandbox".into(), source_handle: None, target_handle: None, label: None, is_feedback: false });
+        edges.push(WorkflowEdge { id: "ge-1".into(), source: "gen_input".into(), target: "quant_eda".into(), source_handle: None, target_handle: None, label: Some("数据清洗".into()), is_feedback: false, condition: None });
+        edges.push(WorkflowEdge { id: "ge-2".into(), source: "gen_input".into(), target: "quant_model".into(), source_handle: None, target_handle: None, label: Some("回测建模".into()), is_feedback: false, condition: None });
+        edges.push(WorkflowEdge { id: "ge-3".into(), source: "quant_model".into(), target: "quant_sandbox".into(), source_handle: None, target_handle: None, label: None, is_feedback: false, condition: None });
         track_ends.push("quant_eda".into());
         track_ends.push("quant_sandbox".into());
     } else if wants_fullstack || wants_ai {
         rationale_parts.push("识别到计算机/全栈/AI 工程场景：架构拆解后并行推进后端/AI 引擎（+ 沙盒）与前端实现".to_string());
         nodes.push(make_expert("arch_spec", "系统架构与契约拆解 (GPT-6.3 Astra)", "architecture", "gpt-6.3-astra-demo", "system-architect", 340.0, 220.0, "请拆解需求并输出明确接口契约：\n\n{{ gen_input.output }}"));
-        edges.push(WorkflowEdge { id: "ge-arch".into(), source: "gen_input".into(), target: "arch_spec".into(), source_handle: None, target_handle: None, label: None, is_feedback: false });
+        edges.push(WorkflowEdge { id: "ge-arch".into(), source: "gen_input".into(), target: "arch_spec".into(), source_handle: None, target_handle: None, label: None, is_feedback: false, condition: None });
 
         let be_preset = if wants_ai { "cs-ai-agent-rag" } else { "backend-gpt" };
         let be_domain = if wants_ai { "ai_eng" } else { "backend" };
@@ -689,9 +691,9 @@ fn synthesize_smart_dag(goal: &str, presets: &[PromptPreset]) -> (WorkflowGraph,
             config: NodeConfig { sandbox_mode: SandboxMode::PythonExec, timeout_secs: Some(20), enable_cache: true, ..Default::default() },
         });
         nodes.push(make_expert("core_frontend", "前端交互界面 (Claude Opus 5.6)", "frontend", "claude-opus-5.6-demo", "frontend-claude", 660.0, 340.0, "基于架构契约实现高完成度前端界面：\n\n{{ arch_spec.output }}"));
-        edges.push(WorkflowEdge { id: "ge-be".into(), source: "arch_spec".into(), target: "core_backend".into(), source_handle: None, target_handle: None, label: Some("后端/AI".into()), is_feedback: false });
-        edges.push(WorkflowEdge { id: "ge-sb".into(), source: "core_backend".into(), target: "core_sandbox".into(), source_handle: None, target_handle: None, label: None, is_feedback: false });
-        edges.push(WorkflowEdge { id: "ge-fe".into(), source: "arch_spec".into(), target: "core_frontend".into(), source_handle: None, target_handle: None, label: Some("前端".into()), is_feedback: false });
+        edges.push(WorkflowEdge { id: "ge-be".into(), source: "arch_spec".into(), target: "core_backend".into(), source_handle: None, target_handle: None, label: Some("后端/AI".into()), is_feedback: false, condition: None });
+        edges.push(WorkflowEdge { id: "ge-sb".into(), source: "core_backend".into(), target: "core_sandbox".into(), source_handle: None, target_handle: None, label: None, is_feedback: false, condition: None });
+        edges.push(WorkflowEdge { id: "ge-fe".into(), source: "arch_spec".into(), target: "core_frontend".into(), source_handle: None, target_handle: None, label: Some("前端".into()), is_feedback: false, condition: None });
         track_ends.push("core_sandbox".into());
         track_ends.push("core_frontend".into());
     } else {
@@ -714,17 +716,17 @@ fn synthesize_smart_dag(goal: &str, presets: &[PromptPreset]) -> (WorkflowGraph,
             position: Position { x: 680.0, y: 220.0 },
             config: NodeConfig { sandbox_mode: SandboxMode::PythonExec, timeout_secs: Some(20), enable_cache: true, ..Default::default() },
         });
-        edges.push(WorkflowEdge { id: "ge-t".into(), source: "gen_input".into(), target: "gen_theory".into(), source_handle: None, target_handle: None, label: Some("理论".into()), is_feedback: false });
-        edges.push(WorkflowEdge { id: "ge-tl".into(), source: "gen_theory".into(), target: "gen_latex".into(), source_handle: None, target_handle: None, label: None, is_feedback: false });
-        edges.push(WorkflowEdge { id: "ge-e".into(), source: "gen_input".into(), target: "gen_exp".into(), source_handle: None, target_handle: None, label: Some("实验".into()), is_feedback: false });
-        edges.push(WorkflowEdge { id: "ge-ep".into(), source: "gen_exp".into(), target: "gen_py".into(), source_handle: None, target_handle: None, label: None, is_feedback: false });
+        edges.push(WorkflowEdge { id: "ge-t".into(), source: "gen_input".into(), target: "gen_theory".into(), source_handle: None, target_handle: None, label: Some("理论".into()), is_feedback: false, condition: None });
+        edges.push(WorkflowEdge { id: "ge-tl".into(), source: "gen_theory".into(), target: "gen_latex".into(), source_handle: None, target_handle: None, label: None, is_feedback: false, condition: None });
+        edges.push(WorkflowEdge { id: "ge-e".into(), source: "gen_input".into(), target: "gen_exp".into(), source_handle: None, target_handle: None, label: Some("实验".into()), is_feedback: false, condition: None });
+        edges.push(WorkflowEdge { id: "ge-ep".into(), source: "gen_exp".into(), target: "gen_py".into(), source_handle: None, target_handle: None, label: None, is_feedback: false, condition: None });
         track_ends.push("gen_latex".into());
         track_ends.push("gen_py".into());
     }
 
     if wants_viz && !wants_fullstack {
         nodes.push(make_expert("gen_viz", "数据图可视化脚本 (Claude Opus 5.6)", "viz", "claude-opus-5.6-demo", "sci-figure-visualization", 360.0, 400.0, "规划高质量多面板数据可视化规范并输出校验脚本：\n\n{{ gen_input.output }}"));
-        edges.push(WorkflowEdge { id: "ge-viz".into(), source: "gen_input".into(), target: "gen_viz".into(), source_handle: None, target_handle: None, label: Some("可视化".into()), is_feedback: false });
+        edges.push(WorkflowEdge { id: "ge-viz".into(), source: "gen_input".into(), target: "gen_viz".into(), source_handle: None, target_handle: None, label: Some("可视化".into()), is_feedback: false, condition: None });
         track_ends.push("gen_viz".into());
     }
 
@@ -750,6 +752,7 @@ fn synthesize_smart_dag(goal: &str, presets: &[PromptPreset]) -> (WorkflowGraph,
             target_handle: None,
             label: None,
             is_feedback: false,
+            condition: None,
         });
     }
 
@@ -802,7 +805,7 @@ fn synthesize_smart_dag(goal: &str, presets: &[PromptPreset]) -> (WorkflowGraph,
         source_handle: None,
         target_handle: None,
         label: Some("整合输出".into()),
-        is_feedback: false,
+        is_feedback: false, condition: None,
     });
 
     nodes.push(WorkflowNode {
@@ -832,7 +835,7 @@ fn synthesize_smart_dag(goal: &str, presets: &[PromptPreset]) -> (WorkflowGraph,
         source_handle: None,
         target_handle: None,
         label: Some("质量审查".into()),
-        is_feedback: false,
+        is_feedback: false, condition: None,
     });
     edges.push(WorkflowEdge {
         id: "ge-loop".into(),
@@ -841,7 +844,7 @@ fn synthesize_smart_dag(goal: &str, presets: &[PromptPreset]) -> (WorkflowGraph,
         source_handle: None,
         target_handle: None,
         label: Some("不通过打回".into()),
-        is_feedback: true,
+        is_feedback: true, condition: None,
     });
 
     let title_snippet: String = goal.chars().take(22).collect();

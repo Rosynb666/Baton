@@ -195,10 +195,25 @@ export interface FewShotExample {
   output: string;
 }
 
+export type RouteConditionKind = 'keyword' | 'exit_code' | 'regex' | 'json_field';
+
 export interface RouteRule {
   label: string;
   keyword_pattern: string;
   target_handle: string;
+  condition_kind?: RouteConditionKind;
+}
+
+export interface GitSandboxDiff {
+  repo_path: string;
+  worktree_path: string;
+  branch_name: string;
+  base_commit: string;
+  changed_files: string[];
+  diff_stat: string;
+  unified_diff: string;
+  status: 'pending' | 'applied' | 'discarded' | string;
+  workspace_was_dirty?: boolean;
 }
 
 export interface NodeConfig {
@@ -227,6 +242,9 @@ export interface NodeConfig {
   sandbox_command?: string | null;
   sandbox_workdir?: string | null;
   timeout_secs?: number | null;
+  git_sandbox_enabled?: boolean;
+  git_repo_path?: string | null;
+  git_base_branch?: string | null;
   tool_mode?: ToolCallMode;
   tool_endpoint?: string | null;
   tool_method?: string | null;
@@ -262,6 +280,7 @@ export interface WorkflowEdge {
   target_handle?: string | null;
   label?: string | null;
   is_feedback: boolean;
+  condition?: string | null;
 }
 
 export interface WorkflowGraph {
@@ -403,10 +422,11 @@ export interface StartRunRequest {
 export interface HitlResumeRequest {
   node_id: string;
   expected_updated_at?: string;
-  action: 'approve' | 'reject_and_revise';
+  action: 'approve' | 'reject_and_revise' | 'reject_and_discard';
   edited_content?: string | null;
   feedback?: string | null;
   reject_to_node_id?: string | null;
+  budget_increase_usd?: number | null;
 }
 
 export interface PromptPreset {

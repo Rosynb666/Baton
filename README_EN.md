@@ -263,7 +263,11 @@ CLI model logs separate *requested* models from tool-selected models. Always con
 - **Graph Editing**: Drag or add any of the 11 node kinds; double-click empty space to place; click `+` on a standard edge to insert inline (critic feedback edges and subflow boundaries excluded).
 - **Prompt Templates**: Type `{{` inside a user prompt for upstream variable autocomplete (`{{ input }}` merges direct upstream outputs; `{{ step_id.output }}` targets a specific step). Includes full-screen editor and 12-version snapshot diffing.
 - **Execution**: Supports single-node runs, resume from any node, BLAKE3 caching, human checkpoints, and A/B arenas. Parallel approvals resolve sequentially; nested approvals are completed on the parent subflow node.
-- **History & Export**: Switching workflows does not cancel active background runs. Export/import workflow JSONs, download `REPORT.md` + extracted code ZIP bundles from Run Analytics, or generate local Agent repro bundles.
+- **Local Coding Loop (Git Sandbox & Controlled Auto-Repair)**:
+  - **Git Worktree Sandbox + Built-in Diff Review**: Toggle Git protection on local Agent or sandbox nodes to run edits inside an isolated `git worktree` and temporary branch. Human checkpoints render a syntax-colored unified diff — click **Approve & Apply** to merge changes into your main working tree and clean up, or **Reject & Rollback** to discard everything cleanly.
+  - **Resume with Feedback**: Edit upstream drafts directly at checkpoints, attach natural-language review annotations that auto-inject into downstream prompts on approval, or send back to any chosen upstream node with round-by-round history diffing.
+  - **Conditional Routing & Dual Circuit Breakers**: Route branches by exit code, regex, or structured JSON fields. Sandbox nodes support bounded auto-repair loops with mandatory **Max Retries** and per-run **Budget Cap** — exceeding either suspends cleanly into human review for approval or cancellation.
+- **History & Export**: Switching workflows does not cancel active background runs. Safe-export workflow JSONs (stripping leaked credentials and normalizing host paths to `${WORKSPACE}`), download `REPORT.md` + extracted code ZIP bundles from Run Analytics, or generate local Agent repro bundles.
 
 | Action | macOS | Windows / Linux |
 | :--- | :--- | :--- |

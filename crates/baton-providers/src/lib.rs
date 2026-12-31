@@ -30,6 +30,8 @@ pub struct CompletionRequest {
     pub iteration: u32,
     /// Optional multimodal images propagated from Input node attachments.
     pub images: Vec<ImageInput>,
+    /// Optional working directory for local Agent CLI execution (e.g. isolated Git worktree).
+    pub workdir: Option<std::path::PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -491,7 +493,10 @@ impl ModelGateway {
         let (args, stdin) = cli_invocation(provider, &req.model, &combined_prompt);
         #[cfg(target_os = "windows")]
         let (args, stdin) = windows_cli_input(provider, args, stdin, &combined_prompt);
-        let cmd = build_cli_command(bin, &args)?;
+        let mut cmd = build_cli_command(bin, &args)?;
+        if let Some(dir) = &req.workdir {
+            cmd.current_dir(dir);
+        }
         let full_out = run_cli(cmd, stdin, deltas, Duration::from_secs(300)).await
             .map_err(|err| anyhow!("Agent CLI `{bin}` ({}) failed: {err}", provider.name))?;
 
@@ -1365,6 +1370,7 @@ mod response_tests {
             domain_hint: "quant".into(),
             iteration: 1,
             images: vec![],
+            workdir: None,
         }
     }
 

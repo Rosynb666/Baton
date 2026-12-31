@@ -386,6 +386,17 @@ pub struct NodeConfig {
     #[serde(default)]
     pub timeout_secs: Option<u64>,
 
+    // --- Git Worktree Sandbox (Phase 2) ---
+    /// Run file-modifying local Agent CLI / Sandbox nodes inside an isolated `git worktree`.
+    #[serde(default)]
+    pub git_sandbox_enabled: bool,
+    /// Local Git repository path (supports `${WORKSPACE}` / `${ENV_VAR}`).
+    #[serde(default)]
+    pub git_repo_path: Option<String>,
+    /// Optional base branch or commit ref for creating the sandbox worktree (defaults to HEAD).
+    #[serde(default)]
+    pub git_base_branch: Option<String>,
+
     // --- External Tool / MCP ---
     #[serde(default)]
     pub tool_mode: ToolCallMode,
@@ -440,11 +451,42 @@ pub struct FewShotExample {
     pub output: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RouteConditionKind {
+    #[default]
+    Keyword,
+    ExitCode,
+    Regex,
+    JsonField,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RouteRule {
     pub label: String,
     pub keyword_pattern: String,
     pub target_handle: String,
+    #[serde(default)]
+    pub condition_kind: RouteConditionKind,
+}
+
+/// Snapshot of file changes captured inside an isolated Git worktree sandbox for visual Diff review.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GitSandboxDiff {
+    pub repo_path: String,
+    pub worktree_path: String,
+    pub branch_name: String,
+    pub base_commit: String,
+    #[serde(default)]
+    pub changed_files: Vec<String>,
+    #[serde(default)]
+    pub diff_stat: String,
+    #[serde(default)]
+    pub unified_diff: String,
+    /// `"pending"` | `"applied"` | `"discarded"`
+    pub status: String,
+    #[serde(default)]
+    pub workspace_was_dirty: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -491,9 +533,12 @@ pub struct WorkflowEdge {
     pub target_handle: Option<String>,
     #[serde(default)]
     pub label: Option<String>,
-    /// Marks feedback edges (Critic Loop back-edges) so topological sort ignores cycles.
+    /// Marks feedback edges (Critic Loop / Auto-Repair back-edges) so topological sort ignores cycles.
     #[serde(default)]
     pub is_feedback: bool,
+    /// Optional conditional edge predicate (e.g. `exit_code==0`, `exit_code!=0`, `regex:PASS`, `json:verdict==pass`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
 }
 
 /// Complete serializable workflow definition.
@@ -716,6 +761,9 @@ pub struct HitlResumeRequest {
     pub feedback: Option<String>,
     #[serde(default)]
     pub reject_to_node_id: Option<String>,
+    /// Optional additional budget (USD) when approving a Budget Cap circuit breaker checkpoint.
+    #[serde(default)]
+    pub budget_increase_usd: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -723,6 +771,7 @@ pub struct HitlResumeRequest {
 pub enum HitlAction {
     Approve,
     RejectAndRevise,
+    RejectAndDiscard,
 }
 
 /// Reusable prompt engineering preset stored in the library (persisted in SQLite).

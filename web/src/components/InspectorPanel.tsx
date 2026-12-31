@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import {
   BookmarkPlus,
   ChevronRight,
+  GitBranch,
   PanelRightClose,
   Check,
   Eye,
@@ -13,8 +14,10 @@ import {
   Plus,
   RotateCcw,
   Save,
+  ShieldAlert,
   Trash2,
   UnfoldVertical,
+  XCircle,
 } from 'lucide-react';
 import { InspectorTextField, promptVariables, upstreamNodes } from './InspectorTextField';
 import './inspector.css';
@@ -23,11 +26,13 @@ import { usesCliModel } from '../utils/agent';
 import type {
   ArenaMode,
   ContextDialect,
+  GitSandboxDiff,
   NodeRunState,
   PromptPreset,
   PromptVersion,
   PromptPreviewResponse,
   ProviderConfig,
+  RouteConditionKind,
   SandboxMode,
   ToolCallMode,
   WorkflowGraph,
@@ -60,9 +65,11 @@ interface InspectorPanelProps {
   onUnpackSubflow?: (nodeId: string) => void;
   onResumeHitl: (
     nodeId: string,
-    action: 'approve' | 'reject_and_revise',
+    action: 'approve' | 'reject_and_revise' | 'reject_and_discard',
     editedContent?: string,
-    feedback?: string
+    feedback?: string,
+    rejectToNodeId?: string | null,
+    budgetIncreaseUsd?: number | null
   ) => void;
 }
 
@@ -230,8 +237,15 @@ const NodePanel: React.FC<
     desktop_handoff?: boolean;
     waiting_node_id?: string;
     arena_results?: unknown[];
+    git_sandbox?: GitSandboxDiff;
+    budget_exceeded?: boolean;
+    spent_usd?: number;
+    budget_cap_usd?: number;
+    repair_circuit_breaker?: boolean;
   } | null;
   const desktopHandoff = review?.desktop_handoff === true && runState?.status === 'waiting_human';
+  const isBudgetPause = review?.budget_exceeded === true && runState?.status === 'waiting_human';
+  const gitDiff = review?.git_sandbox && review.git_sandbox.status === 'pending' ? review.git_sandbox : null;
   const isArena =
     (node.kind === 'model_arena' || node.kind === 'subflow') &&
     Array.isArray(review?.arena_results) &&
@@ -239,6 +253,8 @@ const NodePanel: React.FC<
   const [tab, setTab] = useState<'config' | 'output'>(snapshotOnly ? 'output' : 'config');
   const [hitlDraft, setHitlDraft] = useState('');
   const [hitlFeedback, setHitlFeedback] = useState('');
+  const [rejectTargetId, setRejectTargetId] = useState('');
+  const [budgetBump, setBudgetBump] = useState('2.0');
   const [showRenderedPrompt, setShowRenderedPrompt] = useState(false);
   const [newGuardrail, setNewGuardrail] = useState('');
   const [previewing, setPreviewing] = useState(false);
@@ -274,6 +290,7 @@ const NodePanel: React.FC<
     providers.some((p) => p.id === node.config.fallback_provider_id && p.kind === 'agent_desktop');
   const cacheable =
     !desktopProvider &&
+    !node.config.git_sandbox_enabled &&
     !['input', 'subflow', 'human_checkpoint', 'critic_gate'].includes(node.kind) &&
     !(node.kind === 'model_arena' && node.config.arena_mode === 'manual_select');
   const guardrails = node.config.guardrails ?? [];
@@ -982,6 +999,43 @@ const NodePanel: React.FC<
                       </span>
                     )}
                   </div>
+                  {node.kind === 'llm_expert' && (
+                    <div className="field">
+                      <label style={{ justifyContent: 'flex-start', gap: 8, cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(node.config.git_sandbox_enabled)}
+                          onChange={(e) => updateConfig({ git_sandbox_enabled: e.target.checked })}
+                        />
+                        <GitBranch size={14} strokeWidth={1.6} />
+                        <span>开启 Git Worktree 沙盒保护（隔离修改本地仓库）</span>
+                      </label>
+                      {node.config.git_sandbox_enabled && (
+                        <div className="field-row" style={{ marginTop: 6 }}>
+                          <div className="field">
+                            <label>Git 仓库目录</label>
+                            <input
+                              aria-label="Git 仓库目录"
+                              className="text-input"
+                              placeholder="${WORKSPACE} 或 /path/to/repo"
+                              value={node.config.git_repo_path ?? ''}
+                              onChange={(e) => updateConfig({ git_repo_path: e.target.value || null })}
+                            />
+                          </div>
+                          <div className="field">
+                            <label>基准分支（可选）</label>
+                            <input
+                              aria-label="基准分支（可选）"
+                              className="text-input"
+                              placeholder="默认 HEAD"
+                              value={node.config.git_base_branch ?? ''}
+                              onChange={(e) => updateConfig({ git_base_branch: e.target.value || null })}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </>
               )}
 
@@ -1036,6 +1090,58 @@ const NodePanel: React.FC<
                     placeholder="留空时从上游提取代码块"
                     onChange={(code_template) => updateConfig({ code_template })}
                   />
+                  <div className="field">
+                    <label style={{ justifyContent: 'flex-start', gap: 8, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(node.config.git_sandbox_enabled)}
+                        onChange={(e) => updateConfig({ git_sandbox_enabled: e.target.checked })}
+                      />
+                      <GitBranch size={14} strokeWidth={1.6} />
+                      <span>在独立 Git Worktree 沙盒中运行</span>
+                    </label>
+                    {node.config.git_sandbox_enabled && (
+                      <input
+                        aria-label="沙盒 Git 仓库目录"
+                        className="text-input"
+                        placeholder="${WORKSPACE} 或本地 Git 仓库路径"
+                        value={node.config.git_repo_path ?? ''}
+                        onChange={(e) => updateConfig({ git_repo_path: e.target.value || null })}
+                      />
+                    )}
+                  </div>
+                  <div className="field-row">
+                    <div className="field">
+                      <label>失败回流目标（受控修复循环）</label>
+                      <select
+                        aria-label="失败回流目标"
+                        className="select-input"
+                        value={node.config.retry_target_node_id ?? ''}
+                        onChange={(e) => updateConfig({ retry_target_node_id: e.target.value || null })}
+                      >
+                        <option value="">不自动回流（失败即停止）</option>
+                        {upstreamVars.map((n) => (
+                          <option key={n.id} value={n.id}>
+                            {n.label} ({n.id})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label>最大重试次数 (Max Retries)</label>
+                      <input
+                        aria-label="最大重试次数"
+                        className="text-input tabular"
+                        type="number"
+                        min="1"
+                        max="20"
+                        value={node.config.max_iterations ?? 3}
+                        onChange={(e) =>
+                          updateConfig({ max_iterations: Math.max(1, parseInt(e.target.value, 10) || 3) })
+                        }
+                      />
+                    </div>
+                  </div>
                 </>
               )}
 
@@ -1104,31 +1210,91 @@ const NodePanel: React.FC<
 
               {node.kind === 'router' && (
                 <div className="field">
-                  <label>路由分支（用 | 分隔关键词）</label>
+                  <label>
+                    <span>条件路由规则（关键词 / 退出码 / 正则 / JSON 字段）</span>
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      onClick={() =>
+                        updateConfig({
+                          routes: [
+                            ...node.config.routes,
+                            {
+                              label: `分支 ${node.config.routes.length + 1}`,
+                              keyword_pattern: '',
+                              target_handle: `branch_${node.config.routes.length + 1}`,
+                              condition_kind: 'keyword',
+                            },
+                          ],
+                        })
+                      }
+                    >
+                      <Plus size={14} strokeWidth={1.5} />
+                      添加规则
+                    </button>
+                  </label>
                   {node.config.routes.map((r, idx) => (
-                    <div key={idx} className="field-row">
-                      <input
-                        className="text-input"
-                        aria-label={`分支 ${idx + 1} 的标识`}
-                        value={r.target_handle}
-                        placeholder="分支标识"
-                        onChange={(e) => {
-                          const routes = [...node.config.routes];
-                          routes[idx] = { ...r, target_handle: e.target.value };
-                          updateConfig({ routes });
-                        }}
-                      />
-                      <input
-                        className="text-input"
-                        aria-label={`分支 ${idx + 1} 的关键词`}
-                        value={r.keyword_pattern}
-                        placeholder="关键词1|关键词2"
-                        onChange={(e) => {
-                          const routes = [...node.config.routes];
-                          routes[idx] = { ...r, keyword_pattern: e.target.value };
-                          updateConfig({ routes });
-                        }}
-                      />
+                    <div key={idx} className="surface-card" style={{ padding: 8, gap: 6 }}>
+                      <div className="field-row">
+                        <input
+                          className="text-input"
+                          aria-label={`分支 ${idx + 1} 的标识`}
+                          value={r.target_handle}
+                          placeholder="分支标识 (handle)"
+                          onChange={(e) => {
+                            const routes = [...node.config.routes];
+                            routes[idx] = { ...r, target_handle: e.target.value };
+                            updateConfig({ routes });
+                          }}
+                        />
+                        <select
+                          className="select-input"
+                          aria-label={`分支 ${idx + 1} 的条件类型`}
+                          value={r.condition_kind ?? 'keyword'}
+                          onChange={(e) => {
+                            const routes = [...node.config.routes];
+                            routes[idx] = { ...r, condition_kind: e.target.value as RouteConditionKind };
+                            updateConfig({ routes });
+                          }}
+                        >
+                          <option value="keyword">关键词 (| 分隔)</option>
+                          <option value="exit_code">退出码 (==0 / !=0)</option>
+                          <option value="regex">正则匹配 (Regex)</option>
+                          <option value="json_field">JSON 结构判断</option>
+                        </select>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <input
+                          className="text-input"
+                          style={{ flex: 1 }}
+                          aria-label={`分支 ${idx + 1} 的关键词`}
+                          value={r.keyword_pattern}
+                          placeholder={
+                            r.condition_kind === 'exit_code'
+                              ? '==0 或 !=0'
+                              : r.condition_kind === 'regex'
+                                ? '例如 ERR_\\d+|FAIL'
+                                : r.condition_kind === 'json_field'
+                                  ? '例如 verdict==pass 或 score>=8.5'
+                                  : '关键词1|关键词2'
+                          }
+                          onChange={(e) => {
+                            const routes = [...node.config.routes];
+                            routes[idx] = { ...r, keyword_pattern: e.target.value };
+                            updateConfig({ routes });
+                          }}
+                        />
+                        {node.config.routes.length > 1 && (
+                          <button
+                            className="btn btn-sm btn-icon btn-ghost"
+                            aria-label={`删除分支 ${idx + 1}`}
+                            onClick={() =>
+                              updateConfig({ routes: node.config.routes.filter((_, i) => i !== idx) })
+                            }
+                          >
+                            <Trash2 size={14} strokeWidth={1.5} />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1505,7 +1671,17 @@ const NodePanel: React.FC<
                   }}
                 >
                   <span className="status-dot dot-warn" />
-                  <span>{isArena ? '请选择竞技场胜出方案' : desktopHandoff ? '等待桌面端结果' : '人工检查点等待审阅'}</span>
+                  <span>
+                    {isBudgetPause
+                      ? '单次运行预算熔断已挂起'
+                      : gitDiff
+                        ? 'Git 沙盒代码变更等待审核'
+                        : isArena
+                          ? '请选择竞技场胜出方案'
+                          : desktopHandoff
+                            ? '等待桌面端结果'
+                            : '人工检查点等待审阅'}
+                  </span>
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                   {parentRunId
@@ -1514,17 +1690,99 @@ const NodePanel: React.FC<
                       (desktopHandoff && '请粘贴桌面端的实际结果，确认后继续执行下游节点。') ||
                       (node.kind === 'critic_gate' && runState.review_feedback) ||
                       (isArena ? '对比各候选结果，采纳后继续运行。' : node.config.hitl_instructions) ||
-                      '核对产物内容，可直接修改后放行，或填写修订意见打回上游。'}
+                      '核对产物内容，可直接编辑或附带批注放行，也可定点打回上游重跑。'}
                 </div>
+                {!parentRunId && gitDiff && (
+                  <div className="git-diff-card">
+                    <div className="git-diff-head">
+                      <span>
+                        <GitBranch size={14} strokeWidth={1.6} /> {gitDiff.branch_name}
+                      </span>
+                      <span className="count-meta">{gitDiff.changed_files.length} 个变更文件</span>
+                    </div>
+                    {gitDiff.workspace_was_dirty && (
+                      <div className="git-diff-warn">
+                        <ShieldAlert size={14} strokeWidth={1.6} /> 主工作区存在未提交改动，应用时将尝试三方合并。
+                      </div>
+                    )}
+                    {gitDiff.changed_files.length > 0 && (
+                      <div className="git-diff-files">
+                        {gitDiff.changed_files.map((f, i) => (
+                          <code key={i}>{f}</code>
+                        ))}
+                      </div>
+                    )}
+                    <pre className="git-diff-pre">
+                      {(gitDiff.unified_diff || '(沙盒中无文件变更)').split('\n').map((line, i) => {
+                        const cls = line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff --git')
+                          ? 'diff-line-file'
+                          : line.startsWith('@@')
+                            ? 'diff-line-hunk'
+                            : line.startsWith('+')
+                              ? 'diff-line-add'
+                              : line.startsWith('-')
+                                ? 'diff-line-del'
+                                : '';
+                        return (
+                          <span key={i} className={cls}>
+                            {line}
+                            {'\n'}
+                          </span>
+                        );
+                      })}
+                    </pre>
+                  </div>
+                )}
                 {!parentRunId &&
-                  (isArena ? (
+                  (isBudgetPause ? (
+                    <>
+                      <div className="field">
+                        <label htmlFor="budget-bump-input">追加本次运行预算（美元）</label>
+                        <input
+                          id="budget-bump-input"
+                          className="text-input tabular"
+                          type="number"
+                          min="0.1"
+                          step="0.5"
+                          value={budgetBump}
+                          onChange={(e) => setBudgetBump(e.target.value)}
+                        />
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                        <button
+                          className="btn btn-primary"
+                          style={{ flex: 1 }}
+                          onClick={() =>
+                            onResumeHitl(
+                              node.id,
+                              'approve',
+                              undefined,
+                              undefined,
+                              null,
+                              Math.max(0.1, Number(budgetBump) || 1.0)
+                            )
+                          }
+                        >
+                          <Check size={16} strokeWidth={1.5} />
+                          <span>提高预算并继续</span>
+                        </button>
+                        <button
+                          className="btn btn-danger"
+                          onClick={() => onResumeHitl(node.id, 'reject_and_discard')}
+                        >
+                          <XCircle size={16} strokeWidth={1.5} />
+                          <span>停止运行</span>
+                        </button>
+                      </div>
+                    </>
+                  ) : isArena ? (
                     <button className="btn btn-primary" onClick={() => onOpenArtifactViewer(node.id)}>
                       对比并选择方案
                     </button>
                   ) : (
                     <>
                       <InspectorTextField
-                        label={desktopHandoff ? '桌面端输出' : '审阅草稿'}
+                        label={desktopHandoff ? '桌面端输出' : '审阅草稿（可直接编辑后放行）'}
                         placeholder={desktopHandoff ? '在此粘贴桌面端的实际结果' : undefined}
                         rows={8}
                         value={hitlDraft}
@@ -1534,26 +1792,63 @@ const NodePanel: React.FC<
                         }}
                       />
                       {!desktopHandoff && (
-                        <input
-                          aria-label="打回修订意见"
-                          className="text-input"
-                          placeholder="打回修订意见（可选）"
-                          value={hitlFeedback}
-                          onChange={(e) => {
-                            reviewDraft.current = { key: reviewKey, text: hitlDraft, feedback: e.target.value };
-                            setHitlFeedback(e.target.value);
-                          }}
-                        />
+                        <>
+                          <input
+                            aria-label="打回修订意见"
+                            className="text-input"
+                            placeholder="审阅批注或修改意见（放行时自动注入下游；打回时传给目标节点）"
+                            value={hitlFeedback}
+                            onChange={(e) => {
+                              reviewDraft.current = { key: reviewKey, text: hitlDraft, feedback: e.target.value };
+                              setHitlFeedback(e.target.value);
+                            }}
+                          />
+                          {upstreamVars.length > 0 && (
+                            <div className="field">
+                              <label htmlFor="hitl-reject-target">定点打回目标节点</label>
+                              <select
+                                id="hitl-reject-target"
+                                aria-label="定点打回目标节点"
+                                className="select-input"
+                                value={rejectTargetId}
+                                onChange={(e) => setRejectTargetId(e.target.value)}
+                              >
+                                <option value="">直接上游节点（默认）</option>
+                                {upstreamVars.map((u) => (
+                                  <option key={u.id} value={u.id}>
+                                    {u.label} ({u.id})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                        </>
+                      )}
+                      {(runState.history?.length ?? 0) >= 2 && (
+                        <button
+                          className="btn btn-sm btn-ghost"
+                          onClick={() => onOpenArtifactViewer(node.id)}
+                        >
+                          <History size={15} strokeWidth={1.5} />
+                          <span>对比历史尝试（{runState.history!.length} 轮）</span>
+                        </button>
                       )}
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                         <button
                           className="btn btn-primary"
                           style={{ flex: 1 }}
                           disabled={desktopHandoff && !hitlDraft.trim()}
-                          onClick={() => onResumeHitl(node.id, 'approve', hitlDraft)}
+                          onClick={() => {
+                            const note = hitlFeedback.trim();
+                            if (note) {
+                              onResumeHitl(node.id, 'approve', hitlDraft, note);
+                            } else {
+                              onResumeHitl(node.id, 'approve', hitlDraft);
+                            }
+                          }}
                         >
                           <Check size={16} strokeWidth={1.5} />
-                          <span>确认放行</span>
+                          <span>{gitDiff ? '通过并应用到主工作区' : '确认放行'}</span>
                         </button>
                         {!desktopHandoff && (
                           <button
@@ -1563,12 +1858,29 @@ const NodePanel: React.FC<
                                 node.id,
                                 'reject_and_revise',
                                 undefined,
-                                hitlFeedback || '请结合上游实测数据修订'
+                                hitlFeedback || '请结合上游实测数据修订',
+                                rejectTargetId || null
                               )
                             }
                           >
                             <RotateCcw size={16} strokeWidth={1.5} />
                             <span>打回上游</span>
+                          </button>
+                        )}
+                        {(gitDiff || review?.repair_circuit_breaker) && (
+                          <button
+                            className="btn btn-danger"
+                            onClick={() =>
+                              onResumeHitl(
+                                node.id,
+                                'reject_and_discard',
+                                undefined,
+                                hitlFeedback || '拒绝并回滚沙盒变更'
+                              )
+                            }
+                          >
+                            <XCircle size={16} strokeWidth={1.5} />
+                            <span>拒绝并回滚</span>
                           </button>
                         )}
                       </div>

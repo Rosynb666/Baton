@@ -1,3 +1,18 @@
+# Baton Roadmap Updates (Phase 1 & Phase 2)
+
+## Phase 2 · 本地编码闭环
+
+- **Git Worktree 沙盒 + 内置 Diff 审核**：为领域模型 / 本机 Agent CLI 与工程沙盒节点新增可选的 Git 保护开关，执行前检查主工作区状态并在独立 `git worktree` 与临时分支中沙盒运行；人工审核节点直接渲染彩色 Unified Diff，支持「通过并应用到主工作区」与「拒绝并回滚」一键清理。
+- **人工审核交互升级（Resume with Feedback）**：断点暂停时支持直接微调草稿、附带自然语言批注放行（自动注入下一节点提示词上下文），以及选择任意上游节点定点打回并保留历史轮次对比。
+- **条件路由与受控自动修复循环**：路由与连线新增基于退出码（Exit Code）、正则匹配与 JSON 结构化字段的分支判断；工程沙盒支持配置失败回流目标与强制最大重试次数（Max Retries），并与单次运行预算上限（Budget Cap）组成双保险熔断——超限自动挂起转为人工审核确认。
+
+## Phase 1 · 分发补齐与安全底座
+
+- **Linux 便携预编译包与无头体验**：GitHub Actions 新增 `linux-x86_64` 与 `linux-arm64` 便携包构建（优先 `musl` 静态链接并保留 `ubuntu-22.04` 兼容回退），补充 `scripts/build-linux.sh` 与 `scripts/package.py` 的 `tar.gz` 打包校验；`start.sh` 与服务端支持自定义 `HOST`/`PORT` 与无头环境静默降级打印访问地址。
+- **凭证隔离与模板脱敏**：接入源与节点配置支持 `${ENV_VAR}` / `${WORKSPACE}` 运行时占位符；明文 API Key 优先存入系统钥匙串（macOS Keychain / Windows Credential Manager / Linux Secret Service），不以明文落入工作流定义与快照；导出工作流（界面「安全导出 JSON」与 `baton export`）自动扫描剥离敏感凭证并将本机路径规范化为 `${WORKSPACE}`。
+
+---
+
 # Baton v0.4.1
 
 本版本修复 v0.4.0 的 Agent 执行、重启恢复和便携包分发问题。升级前请停止旧实例并备份整个 `data` 目录。将副本放在解压后的新目录中。不要让新旧版本同时打开同一数据库。

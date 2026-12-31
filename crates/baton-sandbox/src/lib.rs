@@ -1,3 +1,5 @@
+pub mod git_worktree;
+
 use anyhow::{anyhow, Context, Result};
 use baton_schema::{SandboxMode, ToolCallMode};
 use regex::Regex;
