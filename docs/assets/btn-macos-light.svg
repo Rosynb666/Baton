@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="44" viewBox="0 0 200 44" role="img" aria-label="下载 macOS Apple Silicon 便携版">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="200" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.75" y="0.75" width="198.5" height="42.5" rx="11" fill="url(#bg)"/>
+  <rect x="1" y="1" width="198" height="42" rx="10.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1"/>
+  
+      <g transform="translate(20, 12)" fill="none" stroke="#E2E8F0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="14" height="14" rx="3"/>
+        <rect x="7" y="7" width="6" height="6" rx="1" fill="#38BDF8" stroke="none"/>
+        <path d="M7 1v2M13 1v2M7 17v2M13 17v2M1 7h2M1 13h2M17 7h2M17 13h2"/>
+      </g>
+    
+  <text x="50" y="27.5" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="14.5" font-weight="600" letter-spacing="0.2">macOS ARM64</text>
+</svg>
