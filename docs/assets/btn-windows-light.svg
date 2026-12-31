@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="190" height="44" viewBox="0 0 190 44" role="img" aria-label="下载 Windows x64 便携版">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="190" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0EA5E9"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.75" y="0.75" width="188.5" height="42.5" rx="11" fill="url(#bg)"/>
+  <rect x="1" y="1" width="188" height="42" rx="10.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1"/>
+  
+      <g transform="translate(22, 14)">
+        <rect x="0" y="0" width="7" height="7" rx="1" fill="#FFFFFF"/>
+        <rect x="9" y="0" width="7" height="7" rx="1" fill="#FFFFFF"/>
+        <rect x="0" y="9" width="7" height="7" rx="1" fill="#FFFFFF"/>
+        <rect x="9" y="9" width="7" height="7" rx="1" fill="#FFFFFF"/>
+      </g>
+    
+  <text x="50" y="27.5" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="14.5" font-weight="600" letter-spacing="0.2">Windows x64</text>
+</svg>

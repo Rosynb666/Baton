@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="369" viewBox="0 0 1200 369" role="img" aria-label="Baton 六大核心特性">
+  
+  <g transform="translate(0, 0)">
+    <rect x="0.75" y="0.75" width="384.5" height="172.5" rx="15" fill="#131822" stroke="#263042" stroke-width="1.2"/>
+    <rect x="20" y="0.75" width="54" height="3" rx="1.5" fill="#38BDF8"/>
+    <rect x="20" y="22" width="38" height="38" rx="10" fill="#0C2D42"/>
+    <g transform="translate(29, 31)" fill="none" stroke="#38BDF8" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      
+              <circle cx="5" cy="9" r="2.5"/>
+              <circle cx="15" cy="5" r="2.5"/>
+              <circle cx="15" cy="15" r="2.5"/>
+              <path d="M7.3 8.1l5.4-2.2M7.3 10.1l5.4 3.6"/>
+            
+    </g>
+    <text x="366" y="36" text-anchor="end" fill="#38BDF8" font-family="'SFMono-Regular', ui-monospace, Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="0.8" opacity="0.9">11 NODE KINDS</text>
+    <text x="20" y="88" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="17" font-weight="700">11 类画布编排节点</text>
+    <text x="20" y="117" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="13.2">多模型专家、A/B 竞技场、多语言代码沙盒、</text>
+    <text x="20" y="140" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="13.2">MCP 工具、审稿循环、人工检查点与子工作流。</text>
+  </g>
+                
+  <g transform="translate(407, 0)">
+    <rect x="0.75" y="0.75" width="384.5" height="172.5" rx="15" fill="#131822" stroke="#263042" stroke-width="1.2"/>
+    <rect x="20" y="0.75" width="54" height="3" rx="1.5" fill="#60A5FA"/>
+    <rect x="20" y="22" width="38" height="38" rx="10" fill="#12264B"/>
+    <g transform="translate(29, 31)" fill="none" stroke="#60A5FA" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      
+              <path d="M10 2.5l1.6 4.2L16 8.3l-4.4 1.6L10 14.2l-1.6-4.3L4 8.3l4.4-1.6z"/>
+              <path d="M15.5 13.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>
+            
+    </g>
+    <text x="366" y="36" text-anchor="end" fill="#60A5FA" font-family="'SFMono-Regular', ui-monospace, Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="0.8" opacity="0.9">PROMPT TO DAG</text>
+    <text x="20" y="88" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="17" font-weight="700">7 套内置流 · 一句话生成</text>
+    <text x="20" y="117" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="13.2">开箱即跑科研论文、全栈研发、产品策划与性能重构，</text>
+    <text x="20" y="140" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="13.2">支持一句话自动组装完整多模型工作流画布。</text>
+  </g>
+                
+  <g transform="translate(814, 0)">
+    <rect x="0.75" y="0.75" width="384.5" height="172.5" rx="15" fill="#131822" stroke="#263042" stroke-width="1.2"/>
+    <rect x="20" y="0.75" width="54" height="3" rx="1.5" fill="#818CF8"/>
+    <rect x="20" y="22" width="38" height="38" rx="10" fill="#1B1E4B"/>
+    <g transform="translate(29, 31)" fill="none" stroke="#818CF8" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      
+              <path d="M3.5 4.5h5.2a2.5 2.5 0 0 1 2.5 2.5v9.5a2 2 0 0 0-2-2H3.5z"/>
+              <path d="M16.5 4.5h-5.2a2.5 2.5 0 0 0-2.5 2.5v9.5a2 2 0 0 1 2-2h5.7z"/>
+            
+    </g>
+    <text x="366" y="36" text-anchor="end" fill="#818CF8" font-family="'SFMono-Regular', ui-monospace, Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="0.8" opacity="0.9">PROMPT LIBRARY</text>
+    <text x="20" y="88" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="17" font-weight="700">38 套提示词 · 8 大领域</text>
+    <text x="20" y="117" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="13.2">覆盖科研计算、软件工程、AI/RAG 与商业分析，</text>
+    <text x="20" y="140" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="13.2">内置 {{ }} 变量补全、方言翻译与 12 版快照回溯。</text>
+  </g>
+                
+  <g transform="translate(0, 195)">
+    <rect x="0.75" y="0.75" width="384.5" height="172.5" rx="15" fill="#131822" stroke="#263042" stroke-width="1.2"/>
+    <rect x="20" y="0.75" width="54" height="3" rx="1.5" fill="#A78BFA"/>
+    <rect x="20" y="22" width="38" height="38" rx="10" fill="#251A47"/>
+    <g transform="translate(29, 31)" fill="none" stroke="#A78BFA" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      
+              <path d="M11.2 2.5L4.5 11h5.3l-1 6.5L15.5 9h-5.3z"/>
+            
+    </g>
+    <text x="366" y="36" text-anchor="end" fill="#A78BFA" font-family="'SFMono-Regular', ui-monospace, Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="0.8" opacity="0.9">SMART RESUME</text>
+    <text x="20" y="88" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="17" font-weight="700">BLAKE3 缓存与精准续跑</text>
+    <text x="20" y="117" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="13.2">内容寻址缓存自动跳过未改动的上游节点，</text>
+    <text x="20" y="140" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="13.2">评审打回或改写提示词后，从当前节点直接续跑。</text>
+  </g>
+                
+  <g transform="translate(407, 195)">
+    <rect x="0.75" y="0.75" width="384.5" height="172.5" rx="15" fill="#131822" stroke="#263042" stroke-width="1.2"/>
+    <rect x="20" y="0.75" width="54" height="3" rx="1.5" fill="#E879F9"/>
+    <rect x="20" y="22" width="38" height="38" rx="10" fill="#34163E"/>
+    <g transform="translate(29, 31)" fill="none" stroke="#E879F9" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      
+              <rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/>
+              <path d="M6 8l2.5 2L6 12M10.5 12h3.5"/>
+            
+    </g>
+    <text x="366" y="36" text-anchor="end" fill="#E879F9" font-family="'SFMono-Regular', ui-monospace, Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="0.8" opacity="0.9">AGENT RUNBOOK</text>
+    <text x="20" y="88" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="17" font-weight="700">本机 Agent 一键复现</text>
+    <text x="20" y="117" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="13.2">自动探测 Antigravity / Claude / Codex / DSH，</text>
+    <text x="20" y="140" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="13.2">导出 Runbook 与快照包，在本机一键拉起复现。</text>
+  </g>
+                
+  <g transform="translate(814, 195)">
+    <rect x="0.75" y="0.75" width="384.5" height="172.5" rx="15" fill="#131822" stroke="#263042" stroke-width="1.2"/>
+    <rect x="20" y="0.75" width="54" height="3" rx="1.5" fill="#F472B6"/>
+    <rect x="20" y="22" width="38" height="38" rx="10" fill="#3B152C"/>
+    <g transform="translate(29, 31)" fill="none" stroke="#F472B6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      
+              <ellipse cx="10" cy="5.5" rx="6.5" ry="2.5"/>
+              <path d="M3.5 5.5v9c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5v-9"/>
+              <path d="M3.5 10c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5"/>
+            
+    </g>
+    <text x="366" y="36" text-anchor="end" fill="#F472B6" font-family="'SFMono-Regular', ui-monospace, Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="0.8" opacity="0.9">LOCAL FIRST</text>
+    <text x="20" y="88" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="17" font-weight="700">单二进制 · 本地 SQLite</text>
+    <text x="20" y="117" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="13.2">Rust 引擎内嵌 React Flow 工作台，零外部依赖，</text>
+    <text x="20" y="140" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="13.2">工作流、运行历史、密钥与费用统计全部留在本地。</text>
+  </g>
+                
+</svg>
