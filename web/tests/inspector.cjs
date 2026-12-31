@@ -43,6 +43,7 @@ function loadComponents() {
         export * from './src/components/InspectorTextField';
         export * from './src/components/AgentLaunchModal';
         export * from './src/components/ProviderModal';
+        export * from './src/components/PromptLibraryModal';
         export * from './src/components/WorkflowManagerModal';
         export * from './src/utils/agent';
         export { api } from './src/api';
@@ -62,7 +63,7 @@ function loadComponents() {
 }
 
 const {
-  InspectorPanel, upstreamNodes, promptVariables, AgentLaunchModal, ProviderModal, WorkflowManagerModal,
+  InspectorPanel, upstreamNodes, promptVariables, AgentLaunchModal, ProviderModal, PromptLibraryModal, WorkflowManagerModal,
   parseCliArgs, formatCliArgs, api,
 } = loadComponents();
 const kinds = [
@@ -404,6 +405,66 @@ test('CLI 参数保留引号内空格、反斜线和空参数，未闭合引号�
   assert.throws(() => parseCliArgs('unclosed "path'), /没有闭合/);
 });
 
+test('接入源保留大写模型名和逗号原文，测试及保存时才解析列表', async (t) => {
+  const providers = [
+    { id: 'cli-deepseek', kind: 'agent_desktop', name: 'DeepSeek Harness', desktop_app: 'DeepSeek Harness', default_models: ['DSH-CODER'] },
+    { id: 'relay', kind: 'openai_compatible', name: '中转站', default_models: ['RELAY'] },
+  ].map((provider) => ({ api_key: '', base_url: 'https://example.invalid', enabled: true, ...provider }));
+  const requests = [];
+  t.mock.method(api, 'testProvider', async (provider) => {
+    requests.push(provider);
+    return { ok: true, latency_ms: 1, message: 'fixture', discovered_models: ['NEW-A', 'NEW-B'] };
+  });
+  await mountDialog(t, ProviderModal, {
+    providers,
+    onSaveProvider: async (provider) => { requests.push(provider); },
+  });
+  const models = '#provider-field-6';
+  const text = ' DSH-CODER， CODE-2,, ';
+  await edit(models, text);
+  const enter = Object.assign(new window.Event('keydown', { bubbles: true, cancelable: true }), { key: 'Enter' });
+  await act(async () => document.querySelector(models).dispatchEvent(enter));
+  assert.equal(enter.defaultPrevented, false);
+  assert.equal(document.querySelector(models).value, text);
+  assert.equal(requests.length, 0);
+  await edit('#active-provider', 'relay');
+  assert.equal(document.querySelector(models).value, 'RELAY');
+  await edit('#active-provider', 'cli-deepseek');
+  assert.equal(document.querySelector(models).value, text);
+  await click('查找桌面应用');
+  await click('保存配置');
+  assert.deepEqual(requests.map((item) => item.default_models), [['DSH-CODER', 'CODE-2'], ['DSH-CODER', 'CODE-2']]);
+  await edit('#active-provider', 'relay');
+  await click('测试并获取模型');
+  await click('同步发现的 2 个模型');
+  assert.equal(document.querySelector(models).value, 'NEW-A,NEW-B');
+});
+
+test('提示词模板保留推荐模型原文，保存或套用时再解析', async (t) => {
+  const preset = {
+    id: 'preset-1', name: 'REVIEW', category: '工程', domain_tag: 'DEV',
+    recommended_models: ['BASE'], guardrails: [], context_dialect: 'markdown',
+    system_prompt: '', user_template: '',
+  };
+  const saved = [];
+  const applied = [];
+  await mountDialog(t, PromptLibraryModal, {
+    presets: [preset],
+    selectedNode: nodeOf('llm_expert'),
+    onSavePreset: async (value) => { saved.push(value); },
+    onApplyPresetToNode: (value) => { applied.push(value); },
+  });
+  const selector = '#promptlibrary-field-4';
+  const text = ' CODE-1， CODE-2 ,,';
+  await edit(selector, text);
+  assert.equal(document.querySelector(selector).value, text);
+  await click('保存模板');
+  assert.equal(document.querySelector(selector).value, text);
+  await click('套用到当前节点');
+  assert.deepEqual(saved[0].recommended_models, ['CODE-1', 'CODE-2']);
+  assert.deepEqual(applied[0].recommended_models, saved[0].recommended_models);
+});
+
 test('本机 CLI 版本检查不提供模型同步，编辑后清除旧测试状态并保留参数边界', async (t) => {
   let saved;
   t.mock.method(api, 'testProvider', async () => ({
@@ -564,6 +625,12 @@ test('路由规则增删后仍使用唯一标识，已连接的出口需先断�
   assert.match(document.querySelector('[role=alert]').textContent, /不重复/);
   await edit('input[aria-label="分支 2 的标识"]', 'release');
   assert.equal(panel.updatedNode().config.routes[1].target_handle, 'release');
+  await panel.render({ node: panel.updatedNode() });
+  await edit('input[aria-label="分支 2 的标识"]', 'release ');
+  assert.equal(document.querySelector('input[aria-label="分支 2 的标识"]').value, 'release ');
+  assert.equal(panel.updatedNode().config.routes[1].target_handle, 'release');
+  await edit('input[aria-label="分支 2 的标识"]', 'release NEXT');
+  assert.equal(panel.updatedNode().config.routes[1].target_handle, 'release NEXT');
   await panel.render({ node: panel.updatedNode(), edges: [] });
   assert.equal(button('删除分支 1').disabled, false);
 });

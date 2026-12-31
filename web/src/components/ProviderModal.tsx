@@ -33,9 +33,13 @@ export const ProviderModal: React.FC<ProviderModalProps> = ({
   // Store free-form input separately so incomplete quotes survive a switch between drafts.
   const [argDrafts, setArgDrafts] = useState<Record<string, string>>({});
   const argumentText = (p: ProviderConfig) => argDrafts[p.id] ?? formatCliArgs(p.cli_args_template);
+  // Keep the exact text while the user is typing, including when an IME is composing it.
+  const [modelListDrafts, setModelListDrafts] = useState<Record<string, string>>({});
+  const modelListText = (p: ProviderConfig) => modelListDrafts[p.id] ?? p.default_models.join(',');
   const normalized = (provider: ProviderConfig) => ({
     ...provider,
-    default_models: provider.default_models.map((s) => s.trim()).filter(Boolean),
+    default_models: (modelListDrafts[provider.id]?.split(/[,，]/) ?? provider.default_models)
+      .map((model) => model.trim()).filter(Boolean),
     cli_args_template: provider.kind === 'agent_cli'
       ? parseCliArgs(argumentText(provider))
       : provider.cli_args_template ?? [],
@@ -69,6 +73,23 @@ export const ProviderModal: React.FC<ProviderModalProps> = ({
       return next;
     });
     setDrafts((prev) => prev.map((item, i) => (i === idx ? { ...item, ...patch } : item)));
+  };
+
+  const updateModelList = (idx: number, text: string) => {
+    const id = drafts[idx].id;
+    setModelListDrafts((prev) => ({ ...prev, [id]: text }));
+    updateDraft(idx, {});
+  };
+
+  const useDiscoveredModels = (idx: number) => {
+    const id = drafts[idx].id;
+    const models = testResults[id].discovered_models.slice(0, 30);
+    setModelListDrafts((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    updateDraft(idx, { default_models: models });
   };
 
   const addNewRelay = () => {
@@ -361,12 +382,8 @@ export const ProviderModal: React.FC<ProviderModalProps> = ({
                   <input
                     id="provider-field-6"
                     className="text-input"
-                    value={p.default_models.join(',')}
-                    onChange={(e) =>
-                      updateDraft(idx, {
-                        default_models: e.target.value.split(/[,，]/),
-                      })
-                    }
+                    value={modelListText(p)}
+                    onChange={(e) => updateModelList(idx, e.currentTarget.value)}
                   />
                 </div>
 
@@ -391,11 +408,7 @@ export const ProviderModal: React.FC<ProviderModalProps> = ({
                     {!isLocalAgent(p.kind) && p.kind !== 'mock' && testResults[p.id].ok && testResults[p.id].discovered_models.length > 0 && (
                       <button
                         className="btn btn-sm"
-                        onClick={() =>
-                          updateDraft(idx, {
-                            default_models: testResults[p.id].discovered_models.slice(0, 30),
-                          })
-                        }
+                        onClick={() => useDiscoveredModels(idx)}
                       >
                         <Check size={16} strokeWidth={1.5} />
                         <span>

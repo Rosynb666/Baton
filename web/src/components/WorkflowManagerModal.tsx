@@ -155,12 +155,12 @@ export const WorkflowManagerModal: React.FC<WorkflowManagerModalProps> = ({
                   if (
                     event.key !== 'Enter' || event.repeat || event.defaultPrevented ||
                     event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
-                    isComposingKey(event.nativeEvent)
+                    isComposingKey(event.nativeEvent) || !canSave
                   ) return;
                   event.preventDefault();
                   saveSettings();
                 }}
-                disabled={busy}
+                readOnly={busy}
                 aria-invalid={!name.trim()}
               />
             </div>

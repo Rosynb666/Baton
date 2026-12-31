@@ -24,6 +24,7 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
   const [activeCategory, setActiveCategory] = useState<string>('全部');
   const [selectedId, setSelectedId] = useState<string>(presets[0]?.id ?? '');
   const [draft, setDraft] = useState<PromptPreset | null>(presets[0] ? structuredClone(presets[0]) : null);
+  const [modelListDraft, setModelListDraft] = useState<string | null>(null);
   const [feedback, setFeedback] = useState('');
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
@@ -54,6 +55,7 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
     setErr('');
     setSelectedId(p.id);
     setDraft(structuredClone(p));
+    setModelListDraft(null);
   };
 
   const createNew = () => {
@@ -73,11 +75,13 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
     setErr('');
     setSelectedId(fresh.id);
     setDraft(fresh);
+    setModelListDraft(null);
   };
 
   const normalize = (preset: PromptPreset) => ({
     ...preset,
-    recommended_models: preset.recommended_models.map((m) => m.trim()).filter(Boolean),
+    recommended_models: (modelListDraft?.split(/[,，]/) ?? preset.recommended_models)
+      .map((m) => m.trim()).filter(Boolean),
     guardrails: (preset.guardrails ?? []).map((rule) => rule.trim()).filter(Boolean),
   });
   const canApplyToSelected =
@@ -220,13 +224,8 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
                 <input
                   id="promptlibrary-field-4"
                   className="text-input"
-                  value={draft.recommended_models.join(',')}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      recommended_models: e.target.value.split(/[,，]/),
-                    })
-                  }
+                  value={modelListDraft ?? draft.recommended_models.join(',')}
+                  onChange={(e) => setModelListDraft(e.currentTarget.value)}
                 />
               </div>
 

@@ -259,7 +259,7 @@ const NodePanel: React.FC<
   const [rejectTargetId, setRejectTargetId] = useState('');
   const [budgetBump, setBudgetBump] = useState('2.0');
   const validBudgetBump = Number.isFinite(Number(budgetBump)) && Number(budgetBump) >= 0.1;
-  const [invalidHandle, setInvalidHandle] = useState<{ index: number; value: string } | null>(null);
+  const [handleDraft, setHandleDraft] = useState<{ index: number; value: string; invalid: boolean } | null>(null);
   const connectedHandles = new Set(
     node.kind === 'router' ? edges?.filter((e) => e.source === node.id).map((e) => e.source_handle) : []
   );
@@ -1261,20 +1261,21 @@ const NodePanel: React.FC<
                         <input
                           className="text-input"
                           aria-label={`分支 ${idx + 1} 的标识`}
-                          value={invalidHandle?.index === idx ? invalidHandle.value : r.target_handle}
+                          value={handleDraft?.index === idx ? handleDraft.value : r.target_handle}
                           disabled={connectedHandles.has(r.target_handle)}
-                          aria-invalid={invalidHandle?.index === idx}
+                          aria-invalid={handleDraft?.index === idx && handleDraft.invalid}
                           placeholder="分支标识 (handle)"
-                          onBlur={() => setInvalidHandle(null)}
+                          onBlur={() => setHandleDraft(null)}
                           onChange={(e) => {
+                            const value = e.currentTarget.value;
+                            const handle = value.trim();
+                            const invalid = !handle || node.config.routes.some((route, i) =>
+                              i !== idx && route.target_handle === handle
+                            );
+                            setHandleDraft(invalid || value !== handle ? { index: idx, value, invalid } : null);
+                            if (invalid || handle === r.target_handle) return;
                             const routes = [...node.config.routes];
-                            const value = e.target.value;
-                            if (!value.trim() || routes.some((route, i) => i !== idx && route.target_handle === value.trim())) {
-                              setInvalidHandle({ index: idx, value });
-                              return;
-                            }
-                            setInvalidHandle(null);
-                            routes[idx] = { ...r, target_handle: value.trim() };
+                            routes[idx] = { ...r, target_handle: handle };
                             updateConfig({ routes });
                           }}
                         />
@@ -1294,7 +1295,7 @@ const NodePanel: React.FC<
                           <option value="json_field">JSON 结构判断</option>
                         </select>
                       </div>
-                      {invalidHandle?.index === idx && (
+                      {handleDraft?.index === idx && handleDraft.invalid && (
                         <span role="alert" className="count-meta">请输入非空且不重复的分支标识。</span>
                       )}
                       <div style={{ display: 'flex', gap: 6 }}>
