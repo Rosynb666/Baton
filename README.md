@@ -8,22 +8,22 @@ Baton 是本地运行的工作流画布。你可以把命令行 Agent、测试�
 
 [下载 v0.4.2](#下载与启动) · [免密钥试跑](#试跑-git-worktree-示例) · [从源码构建](#从源码构建)
 
-[![Baton 实录。复现免运费边界错误，在 Git worktree 中修复，跑测试，审阅 Diff 并应用。](https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/worktree-demo.gif)](https://github.com/Rosynb666/Baton/blob/main/docs/assets/worktree-demo.gif)
+[![Baton 实录。复现免运费边界错误，在 Git worktree 中修复，跑测试，审阅 Diff 并应用。](https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/worktree-demo.gif)](https://github.com/Rosynb666/Baton/blob/v0.4.2/docs/assets/worktree-demo.gif)
 
 约 30 秒实录。订单金额恰好达到免运费门槛时，测试失败。示例在独立 worktree 中应用固定补丁，跑通回归测试，再提交 Diff 给你审批。
 
 ## 下载与启动
 
-从 [GitHub Actions](https://github.com/Rosynb666/Baton/actions/workflows/ci-release.yml?query=branch%3Amain) 打开通过的 v0.4.2 构建，在 **Artifacts** 下载对应平台，解压外层 ZIP 后再解压便携包。下载 Actions 产物需要登录 GitHub。
+各平台便携包与示例对应同一版本。解压到可写目录，运行对应的启动脚本。
 
 | 平台 | v0.4.2 便携包 | 启动 |
 | :--- | :--- | :--- |
-| Windows 10 / 11 · x64 | `baton-v0.4.2-windows-x86_64.zip` | 双击 `start.bat`，或在 PowerShell 运行 `.\start.ps1` |
-| macOS · Apple Silicon | `baton-v0.4.2-macos-arm64.tar.gz` | 进入解压目录，运行 `./start.sh` |
-| Linux · x64 | `baton-v0.4.2-linux-x86_64.tar.gz` | 进入解压目录，运行 `./start.sh` |
-| Linux · ARM64 | `baton-v0.4.2-linux-arm64.tar.gz` | 进入解压目录，运行 `./start.sh` |
+| Windows 10 / 11 · x64 | [ZIP](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-windows-x86_64.zip) | 双击 `start.bat`，或在 PowerShell 运行 `.\start.ps1` |
+| macOS · Apple Silicon | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-macos-arm64.tar.gz) | 进入解压目录，运行 `./start.sh` |
+| Linux · x64 | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-linux-x86_64.tar.gz) | 进入解压目录，运行 `./start.sh` |
+| Linux · ARM64 | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-linux-arm64.tar.gz) | 进入解压目录，运行 `./start.sh` |
 
-下载产物附有 `.sha256` 校验文件。正式发布的版本见 [GitHub Releases](https://github.com/Rosynb666/Baton/releases) 和 [更新日志](CHANGELOG.md)。
+[GitHub Release](https://github.com/Rosynb666/Baton/releases/tag/v0.4.2) · [SHA-256 校验值](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/SHA256SUMS.txt) · [更新日志](CHANGELOG.md)
 
 默认访问地址为 [http://127.0.0.1:3840](http://127.0.0.1:3840/)。无头或 SSH 环境下可在终端查看地址。按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 停止服务。
 
@@ -60,7 +60,7 @@ HOST=0.0.0.0 PORT=3840 BATON_NO_BROWSER=1 ./start.sh
 
 ## 试跑产品策划示例
 
-![产品策划工作流的模拟运行结果](https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/workflow.jpg)
+![产品策划工作流的模拟运行结果](https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/workflow.jpg)
 
 无需填写任何 API 密钥，1 分钟即可在本地完整体验多模型接力与断点续跑：
 
@@ -150,8 +150,8 @@ flowchart LR
       </p>
     </td>
     <td width="36%" align="center" valign="middle">
-      <a href="https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/qq-group.jpg">
-        <img src="https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/qq-group.jpg" width="188" alt="Baton 项目维护 QQ 群二维码，群号 375274432">
+      <a href="https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/qq-group.jpg">
+        <img src="https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/qq-group.jpg" width="188" alt="Baton 项目维护 QQ 群二维码，群号 375274432">
       </a>
       <br>
       <a href="https://qm.qq.com/q/GjtuJ21ZKK"><strong>加入维护 QQ 群 · 375274432</strong></a>
@@ -300,8 +300,8 @@ Baton 采用 **[MIT 许可证](LICENSE)** 开源，允许自由使用、修改�
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/divider-dark.svg">
-    <img src="https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/divider-light.svg" width="100%" alt="">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/divider-dark.svg">
+    <img src="https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/divider-light.svg" width="100%" alt="">
   </picture>
 </p>
 
