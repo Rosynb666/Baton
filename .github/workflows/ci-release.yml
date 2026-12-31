@@ -14,7 +14,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   PYTHONUTF8: "1"
-  BATON_VERSION: "0.4.1"
+  BATON_VERSION: "0.4.2"
 
 jobs:
   build-and-test:
@@ -150,10 +150,13 @@ jobs:
           STAGE="$(mktemp -d)"
           trap 'rm -rf "$STAGE"' EXIT
           mkdir -p dist "$STAGE/$PKG/bin" "$STAGE/$PKG/web" "$STAGE/$PKG/qa"
+          mkdir -p "$STAGE/$PKG/examples/worktree-review/fixture"
           cp bin/baton bin/typescript.cjs bin/TypeScript-LICENSE.txt bin/TypeScript-NOTICES.txt "$STAGE/$PKG/bin/"
           cp start.sh README.md README_EN.md CHANGELOG.md CONTRIBUTING.md LICENSE NOTICE.txt THIRD_PARTY_RUST.txt "$STAGE/$PKG/"
           cp web/THIRD_PARTY_NOTICES.txt "$STAGE/$PKG/web/"
           cp qa/smoke.py qa/README.md "$STAGE/$PKG/qa/"
+          cp examples/worktree-review/{README.md,README_EN.md,setup.py,worktree-review.baton.json} "$STAGE/$PKG/examples/worktree-review/"
+          cp examples/worktree-review/fixture/{shipping.py,test_shipping.py,apply_fixture_patch.py} "$STAGE/$PKG/examples/worktree-review/fixture/"
           chmod 0755 "$STAGE/$PKG/start.sh" "$STAGE/$PKG/bin/baton"
           (cd "$STAGE/$PKG" && find . -type f ! -name SHA256SUMS.txt | sort | sed 's|^\./||' | xargs shasum -a 256 > SHA256SUMS.txt)
           tar -czf "dist/$PKG.tar.gz" -C "$STAGE" "$PKG"
@@ -192,13 +195,36 @@ jobs:
       - name: Consolidate SHA256SUMS
         shell: bash
         run: |
+          set -euo pipefail
           cd release-assets
-          sha256sum *.zip *.tar.gz > SHA256SUMS.txt
-          rm -f *.sha256
+          archives=(
+            "baton-v$BATON_VERSION-windows-x86_64.zip"
+            "baton-v$BATON_VERSION-macos-arm64.tar.gz"
+            "baton-v$BATON_VERSION-linux-x86_64.tar.gz"
+            "baton-v$BATON_VERSION-linux-arm64.tar.gz"
+          )
+          for archive in "${archives[@]}"; do
+            sha256sum --check "$archive.sha256"
+          done
+          sha256sum "${archives[@]}" > SHA256SUMS.txt
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: Baton ${{ github.ref_name }}
+          body: |
+            Baton 可将本机 Codex 或 Claude Code、回归测试和 Diff 审批串成工作流。本版修复了搜索时出现白屏、输入法确认候选时误触快捷键，以及缩小后的节点名称被按钮遮挡的问题。
+
+            选择对应系统及架构的便携包。解压后可按 [示例说明](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/examples/worktree-review/README.md) 体验 Git worktree 审核，固定补丁模式无需 API 密钥。
+
+            Baton connects local Codex or Claude Code, regression tests, and diff approval in one workflow. This release fixes a blank screen in search, keyboard conflicts during text composition, and node actions covering titles at low zoom.
+
+            Choose the portable archive for your OS and CPU. After extracting it, follow the [worktree review example](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/examples/worktree-review/README_EN.md). The fixed-patch demo runs without an API key.
+
+            [CHANGELOG](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/CHANGELOG.md) · [SHA256SUMS.txt](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SHA256SUMS.txt)
           generate_release_notes: true
           fail_on_unmatched_files: true
-          files: release-assets/*
+          files: |
+            release-assets/*.zip
+            release-assets/*.tar.gz
+            release-assets/SHA256SUMS.txt

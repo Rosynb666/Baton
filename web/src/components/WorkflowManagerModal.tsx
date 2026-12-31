@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Copy, Download, Plus, Save, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import { api } from '../api';
 import type { WorkflowGraph } from '../types';
+import { isComposingKey } from '../utils/keyboard';
 import { BatonModal } from './BatonModal';
 
 interface WorkflowManagerModalProps {
@@ -34,6 +35,7 @@ export const WorkflowManagerModal: React.FC<WorkflowManagerModalProps> = ({
   const [deleting, setDeleting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const validBudget = Number.isFinite(Number(budget)) && Number(budget) >= 0.1;
+  const canSave = !busy && name.trim().length > 0 && validBudget;
 
   const submit = async (action: () => Promise<void>) => {
     if (busy) return;
@@ -49,8 +51,12 @@ export const WorkflowManagerModal: React.FC<WorkflowManagerModalProps> = ({
     }
   };
 
+  const saveSettings = () => {
+    if (canSave) void submit(() => onRename(name.trim(), description, Number(budget)));
+  };
+
   const handleExport = async () => {
-    if (busy || !name.trim() || !validBudget) return;
+    if (!canSave) return;
     setBusy(true);
     setErr(null);
     setExportNotice(null);
@@ -125,7 +131,7 @@ export const WorkflowManagerModal: React.FC<WorkflowManagerModalProps> = ({
                 <Upload size={16} strokeWidth={1.5} />
                 导入 JSON
               </button>
-              <button className="btn" disabled={busy || !name.trim() || !validBudget} onClick={() => void handleExport()}>
+              <button className="btn" disabled={!canSave} onClick={() => void handleExport()}>
                 <Download size={16} strokeWidth={1.5} />
                 安全导出 JSON
               </button>
@@ -145,7 +151,17 @@ export const WorkflowManagerModal: React.FC<WorkflowManagerModalProps> = ({
                 data-initial-focus
                 value={name}
                 onChange={(e) => setName(e.target.value)}
+                onKeyDown={(event) => {
+                  if (
+                    event.key !== 'Enter' || event.repeat || event.defaultPrevented ||
+                    event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+                    isComposingKey(event.nativeEvent)
+                  ) return;
+                  event.preventDefault();
+                  saveSettings();
+                }}
                 disabled={busy}
+                aria-invalid={!name.trim()}
               />
             </div>
             <div className="field">
@@ -221,8 +237,8 @@ export const WorkflowManagerModal: React.FC<WorkflowManagerModalProps> = ({
             )}
             <button
               className="btn btn-primary"
-              disabled={busy || !name.trim() || !validBudget}
-              onClick={() => submit(() => onRename(name.trim(), description, Number(budget)))}
+              disabled={!canSave}
+              onClick={saveSettings}
             >
               <Save size={16} strokeWidth={1.5} />
               保存设置

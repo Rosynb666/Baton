@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { NodeKind, WorkflowGraph } from '../types';
 import { BatonModal } from '../components/BatonModal';
+import { isComposingKey } from '../utils/keyboard';
 import type { InsertAt } from './canvas';
 
 export interface Command {
@@ -94,7 +95,10 @@ export function Library({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing && shown[0]) onAdd(shown[0].items[0]);
+            if (e.key !== 'Enter' || e.repeat || e.defaultPrevented || isComposingKey(e.nativeEvent)) return;
+            if (!shown[0]) return;
+            e.preventDefault();
+            onAdd(shown[0].items[0]);
           }}
         />
       </label>
@@ -157,7 +161,9 @@ export function Finder({
       !cmd.disabled && [cmd.title, cmd.keywords].join(' ').toLowerCase().includes(query.trim().toLowerCase())
   );
   const active = Math.min(index, rows.length - 1);
-  useEffect(() => current.current?.scrollIntoView?.({ block: 'nearest' }), [active, query]);
+  useEffect(() => {
+    current.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [active, query]);
   function trigger(c: Command) {
     onClose();
     c.run();
@@ -177,9 +183,11 @@ export function Finder({
               setIndex(0);
             }}
             onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || !rows.length) return;
-              if (e.key === 'Enter') trigger(rows[active]);
-              else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              if (e.defaultPrevented || isComposingKey(e.nativeEvent) || !rows.length) return;
+              if (e.key === 'Enter' && !e.repeat) {
+                e.preventDefault();
+                trigger(rows[active]);
+              } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 e.preventDefault();
                 setIndex((active + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length);
               }

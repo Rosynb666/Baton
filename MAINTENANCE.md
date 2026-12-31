@@ -1,4 +1,4 @@
-# Baton v0.4.1 维护说明
+# Baton 维护说明
 
 仓库包含各平台共用的源码、自动化测试和构建脚本。预编译程序请从 [GitHub Releases](https://github.com/Rosynb666/Baton/releases) 下载。以下目录中，`bin/` 和 `dist/` 由构建过程生成。
 
@@ -39,5 +39,5 @@ py -3 .\scripts\package.py windows-x86_64
 
 1. 备份个人数据前先关闭旧实例。只在单独副本上试升级。不要把数据备份加入 Git。CLI 执行和 Web 服务使用同库时会争用执行锁，默认锁文件为 `data/baton.db.baton-lock`。进程结束后系统会释放锁，磁盘上的空文件可保留。
 2. 本次升级仅迁移仍匹配内置模板的 CLI 配置。首次新版本服务启动时，遗留的运行中记录会标为失败，已完成和等待人工处理的记录保留。不会自动执行中断任务。
-3. 发布新版本时更新工作区版本、前端版本、两份锁文件、烟测期望、Windows 默认版本、CI 版本和更新说明。先在本机复测最终 ZIP，再安排正式分发。[GitHub Actions](.github/workflows/ci-release.yml) 在主分支和 PR 上执行三平台构建与测试。v0.4.1 手动发布已验证的两个 ZIP 和校验值，后续匹配的版本标签会触发自动发布。
+3. 发布新版本时更新工作区版本、前端版本、两份锁文件、烟测期望、Windows 默认版本、CI 版本、下载链接和更新说明。[GitHub Actions](.github/workflows/ci-release.yml) 在主分支和 PR 上构建并复测四种便携包。确认目标提交通过后，创建并推送与 CI 版本一致的标签，例如 `v0.4.2`。标签运行会重新构建四种便携包，全部通过解压复测后自动发布，并附上 `SHA256SUMS.txt`。v0.4.1 保留原先人工验证发布的两个 ZIP。
 4. Baton 采用 [MIT 许可证](LICENSE)。源码、便携包和维护包应包含原始 `LICENSE` 和第三方补充署名 `NOTICE.txt`。v0.4.1 的原始 ZIP 在确定许可前已打包，分发该版时请附上[发布页提供的许可证](https://github.com/Rosynb666/Baton/releases/download/v0.4.1/LICENSE.txt)。检查 `THIRD_PARTY_RUST.txt` 顶部的 3 项说明。此次两个目标的常规依赖树均含 eventsource-stream 0.2.3，未在同一口径中看到 r-efi 或 valuable。前者声明 MIT OR Apache-2.0，注册表副本未附独立许可文件，分发前应核对上游条款与署名。

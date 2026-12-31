@@ -58,20 +58,64 @@ def get(port, path, types):
         return body
 
 
+def post_json(port, path, payload, expected=200):
+    with closing(HTTPConnection('127.0.0.1', port, timeout=10)) as client:
+        client.request('POST', path, json.dumps(payload), {'Content-Type': 'application/json'})
+        response = client.getresponse()
+        body = response.read()
+        assert response.status == expected, (path, response.status, body)
+        return json.loads(body)
+
+
+def wait_for_run(port, path, expected):
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        run = json.loads(get(port, path, {'application/json'}))
+        if run['status'] == expected:
+            return run
+        assert run['status'] in ('running', 'waiting_human'), (expected, run['status'], run['node_states'])
+        time.sleep(0.1)
+    raise RuntimeError(f'Workflow did not reach {expected}')
+
+
+def check_worktree_example(port, folder):
+    demo = folder / 'worktree demo'
+    setup = ROOT / 'examples/worktree-review/setup.py'
+    subprocess.run([sys.executable, str(setup), str(demo)], check=True, env=ENV, timeout=20)
+    checkout = demo / 'repo'
+    original = (checkout / 'shipping.py').read_bytes()
+    graph = json.loads((demo / 'worktree-review.baton.json').read_text(encoding='utf-8'))
+    saved = post_json(port, '/api/workflows', graph)
+    run = post_json(port, f"/api/workflows/{saved['id']}/runs", {}, expected=202)
+    path = f"/api/runs/{run['id']}"
+    paused = wait_for_run(port, path, 'waiting_human')
+    nodes = paused['node_states']
+    assert nodes['reproduce']['output']['structured_data']['exit_code'] == 1
+    assert nodes['verify']['output']['structured_data']['stdout'] == '3/3 tests passed'
+    git_diff = nodes['review']['output']['structured_data']['git_sandbox']
+    assert len(git_diff['changed_files']) == 1 and '>= 5_000' in git_diff['unified_diff']
+    assert (checkout / 'shipping.py').read_bytes() == original
+    post_json(port, path + '/resume', {
+        'node_id': 'review', 'action': 'approve', 'expected_updated_at': paused['updated_at'],
+    }, expected=202)
+    finished = wait_for_run(port, path, 'completed')
+    assert finished['node_states']['review']['output']['structured_data']['git_sandbox']['status'] == 'applied'
+    assert (checkout / 'shipping.py').read_bytes() != original
+    assert not Path(git_diff['worktree_path']).exists()
+    subprocess.run([sys.executable, '-B', 'test_shipping.py'], cwd=checkout, env=ENV, check=True, timeout=20)
+    print('worktree review example OK')
+
+
 def check_web(port):
     health = json.loads(get(port, '/api/health', {'application/json'}))
     assert health['status'] == 'ok' and health['service'] == 'baton', health
     path = '/api/workflows/wf-research-flagship'
     saved = json.loads(get(port, path, {'application/json'}))
     draft = dict(saved, name='unsaved draft', description='api_key=mockexample1234567890')
-    with closing(HTTPConnection('127.0.0.1', port, timeout=10)) as client:
-        client.request('POST', path + '/export', json.dumps(draft), {'Content-Type': 'application/json'})
-        response = client.getresponse()
-        assert response.status == 200, response.status
-        result = json.loads(response.read())
-        assert result['workflow']['name'] == 'unsaved draft'
-        assert result['workflow']['description'] == 'api_key=${API_KEY}'
-        assert result['report']['redacted_secrets'] >= 1
+    result = post_json(port, path + '/export', draft)
+    assert result['workflow']['name'] == 'unsaved draft'
+    assert result['workflow']['description'] == 'api_key=${API_KEY}'
+    assert result['report']['redacted_secrets'] >= 1
     assert json.loads(get(port, path, {'application/json'})) == saved
     assert json.loads(get(port, path + '/export', {'application/json'}))['workflow']['name'] == saved['name']
     print('draft and saved workflow exports OK')
@@ -123,7 +167,9 @@ def smoke_web(folder):
                 match = re.search(rb'Baton server listening on http://127\.0\.0\.1:([0-9]+)', log.read_bytes())
                 if match and int(match[1]):
                     assert db.is_file(), 'launcher ignored BATON_DB_PATH'
-                    check_web(int(match[1]))
+                    port = int(match[1])
+                    check_web(port)
+                    check_worktree_example(port, folder)
                     return
                 time.sleep(0.1)
             raise RuntimeError('Baton failed to start\n' + log.read_text(encoding='utf-8', errors='replace'))
@@ -147,9 +193,13 @@ def main():
         assert os.access(EXE, os.X_OK) and os.access(ROOT / 'start.sh', os.X_OK)
     if not (ROOT / 'Cargo.toml').exists():
         checksums = (ROOT / 'SHA256SUMS.txt').read_text(encoding='utf-8').splitlines()
+        demo_dir = 'examples/worktree-review/'
         for path in ('bin/typescript.cjs', 'bin/TypeScript-LICENSE.txt', 'bin/TypeScript-NOTICES.txt',
                      'LICENSE', 'NOTICE.txt', 'THIRD_PARTY_RUST.txt', 'web/THIRD_PARTY_NOTICES.txt',
-                     'README.md', 'README_EN.md', f'bin/{BIN_NAME}'):
+                     'README.md', 'README_EN.md', f'bin/{BIN_NAME}',
+                     demo_dir + 'README.md', demo_dir + 'README_EN.md', demo_dir + 'setup.py',
+                     demo_dir + 'worktree-review.baton.json', demo_dir + 'fixture/shipping.py',
+                     demo_dir + 'fixture/test_shipping.py', demo_dir + 'fixture/apply_fixture_patch.py'):
             assert (ROOT / path).is_file() and (ROOT / path).stat().st_size, f'Missing {path}'
             digest = sha256((ROOT / path).read_bytes()).hexdigest()
             assert f'{digest}  {path}' in checksums, f'Incorrect or missing checksum for {path}'
@@ -157,7 +207,7 @@ def main():
         db = Path(folder) / 'test.db'
         version = invoke(db, '--version').strip()
         print(version)
-        assert version == 'baton 0.4.1'
+        assert version == 'baton 0.4.2'
         assert '--open-browser' in invoke(db, 'serve', '--help'), 'launcher flag unavailable'
         smoke_web(Path(folder))
         invoke(db, 'list')

@@ -1,108 +1,66 @@
-<p align="center">
-  <a href="docs/assets/baton.jpg">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cover-dark.jpg">
-      <img src="docs/assets/cover.jpg" width="100%" alt="Baton · Local Multi-Model Workflow Canvas">
-    </picture>
-  </a>
-</p>
+<p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
 
-<p align="center">
-  <a href="README.md">简体中文</a> &nbsp;·&nbsp; <strong>English</strong>
-</p>
+# Baton
 
-<p align="center">
-  <strong>Pass the baton across multiple AI models and local agents on a single canvas.</strong><br>
-  <sub>Local-first multi-model workflow studio — built with Rust, SQLite &amp; React Flow.</sub>
-</p>
+**Use Codex or Claude Code to edit code in a separate Git worktree, test the changes, and review the diff before applying it to your main checkout.**
 
-<p align="center">
-  <a href="https://github.com/Rosynb666/Baton/releases/tag/v0.4.1"><img src="https://img.shields.io/github/v/release/Rosynb666/Baton?style=flat-square&color=0EA5E9&label=Release" alt="Release v0.4.1"></a>
-  <a href="https://github.com/Rosynb666/Baton/actions/workflows/ci-release.yml"><img src="https://img.shields.io/github/actions/workflow/status/Rosynb666/Baton/ci-release.yml?style=flat-square&label=CI" alt="CI Build Status"></a>
-  <a href="https://github.com/Rosynb666/Baton/commits/main"><img src="https://img.shields.io/github/last-commit/Rosynb666/Baton?style=flat-square&color=06B6D4&label=Last%20Commit" alt="Last Commit"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-7C3AED?style=flat-square" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/Rust-React_Flow-EC4899?style=flat-square&logo=rust&logoColor=white" alt="Rust + React Flow">
-  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-334155?style=flat-square" alt="Windows | macOS | Linux">
-</p>
+Baton is a local workflow canvas that connects CLI agents, test commands, and human approval. Route by test results, or send edits back to a specific step with feedback.
 
-<p align="center">
-  <a href="https://github.com/Rosynb666/Baton/releases/download/v0.4.1/baton-v0.4.1-windows-x86_64-release.zip"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/btn-windows-dark.svg"><img src="docs/assets/btn-windows-light.svg" height="38" alt="Download Windows x64 Portable"></picture></a>
-  &nbsp;
-  <a href="https://github.com/Rosynb666/Baton/releases/download/v0.4.1/baton-v0.4.1-macos-arm64-release.zip"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/btn-macos-dark.svg"><img src="docs/assets/btn-macos-light.svg" height="38" alt="Download macOS Apple Silicon Portable"></picture></a>
-  &nbsp;
-  <a href="#co-maintain-baton"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/btn-join-en-dark.svg"><img src="docs/assets/btn-join-en-light.svg" height="38" alt="Co-maintain Baton"></picture></a>
-</p>
+[Download v0.4.2](#download--quick-start) · [Try without an API key](#try-the-git-worktree-demo) · [Build from source](#build-from-source)
 
-<p align="center">
-  <a href="#highlights">Highlights</a> &nbsp;·&nbsp;
-  <a href="#download--quick-start">Download</a> &nbsp;·&nbsp;
-  <a href="#try-the-product-strategy-demo">Zero-Key Demo</a> &nbsp;·&nbsp;
-  <a href="#nodes--architecture">Architecture</a> &nbsp;·&nbsp;
-  <a href="#co-maintain-baton">Co-maintain</a> &nbsp;·&nbsp;
-  <a href="#build-from-source">Build</a> &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">Changelog</a>
-</p>
+[![Baton recording. Reproduce a free-shipping threshold bug, fix it in a Git worktree, run tests, review the diff, and apply.](https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/worktree-demo.gif)](https://github.com/Rosynb666/Baton/blob/v0.4.2/docs/assets/worktree-demo.gif)
 
-<br>
-
-<p align="center">
-  <a href="docs/assets/workflow.jpg">
-    <img src="docs/assets/workflow.jpg" width="100%" alt="Baton workbench showing all five nodes of the built-in Product Strategy workflow passing">
-  </a>
-  <br>
-  <sub><strong>Built-in Product Strategy Demo · Mock Run</strong> — Competitive analysis and PRD draft run in parallel, merge into an interactive prototype, and resume right from the prototype node whenever a critic gate requests revisions.</sub>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg">
-    <img src="docs/assets/divider-light.svg" width="100%" alt="">
-  </picture>
-</p>
-
-## Highlights
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/highlights-en-dark.svg">
-    <img src="docs/assets/highlights-en-light.svg" width="100%" alt="Baton Key Highlights: 11 Visual Node Kinds, 7 Built-in Flows & Prompt-to-DAG, 38 Templates across 8 Domains, BLAKE3 Cache & Smart Resume, Local Agent Runbook Export, Single Binary & Local SQLite">
-  </picture>
-</p>
-
-> [!TIP]
-> **Looking for Co-maintainers** — Help shape canvas UX, the Rust execution engine, model & local agent integrations, and cross-platform QA.
-> [Explore contributor tracks & group QR](#co-maintain-baton) &nbsp;·&nbsp; Maintainer QQ Group **[375274432](https://qm.qq.com/q/GjtuJ21ZKK)**
-
----
+This 30-second recording follows a free-shipping threshold bug from a failing assertion to an approved diff. The workflow applies a fixed patch and runs the regression tests locally.
 
 ## Download & Quick Start
 
-| Platform | Portable Bundle (`v0.4.1` / CI Prebuilt) | After extracting to a writable folder |
-| :--- | :--- | :--- |
-| **Windows 10 / 11** · `x64` | [Download Windows ZIP](https://github.com/Rosynb666/Baton/releases/download/v0.4.1/baton-v0.4.1-windows-x86_64-release.zip) | Double-click `start.bat`, or run `.\start.ps1` in PowerShell |
-| **macOS** · `Apple Silicon` | [Download macOS ZIP](https://github.com/Rosynb666/Baton/releases/download/v0.4.1/baton-v0.4.1-macos-arm64-release.zip) | `cd` into the extracted directory and run `./start.sh` |
-| **Linux** · `x64 / arm64` | [Releases / CI Portable (`tar.gz`)](https://github.com/Rosynb666/Baton/releases) (`musl` static / `ubuntu-22.04`) | `tar -xzf baton-*-linux-*.tar.gz`, then `cd` in and run `./start.sh` |
+The portable builds match the version shown in the demo. Extract the archive to a writable folder and run the launcher for your platform.
 
-Your browser opens the local studio automatically at **[http://127.0.0.1:3840](http://127.0.0.1:3840/)**. On headless Linux, WSL2, or SSH dev boxes, failed browser launch degrades silently to printing the access URL in the terminal. Keep the terminal open while using Baton and press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop. Custom host/port for SSH forwarding:
+| Platform | v0.4.2 portable build | Launch |
+| :--- | :--- | :--- |
+| Windows 10 / 11 · x64 | [ZIP](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-windows-x86_64.zip) | Double-click `start.bat` or run `.\start.ps1` in PowerShell |
+| macOS · Apple Silicon | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-macos-arm64.tar.gz) | Open the extracted directory in a terminal and run `./start.sh` |
+| Linux · x64 | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-linux-x86_64.tar.gz) | Open the extracted directory in a terminal and run `./start.sh` |
+| Linux · ARM64 | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-linux-arm64.tar.gz) | Open the extracted directory in a terminal and run `./start.sh` |
+
+[GitHub Release](https://github.com/Rosynb666/Baton/releases/tag/v0.4.2) · [SHA-256 checksums](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/SHA256SUMS.txt) · [Changelog](CHANGELOG.md)
+
+The default address is [http://127.0.0.1:3840](http://127.0.0.1:3840/). In a headless or SSH session, the launcher prints the URL. Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop the server.
+
+<details>
+<summary>Customize the listen address and port</summary>
 
 ```bash
-# macOS / Linux (custom host & port)
+# macOS / Linux
 PORT=3841 ./start.sh
 HOST=0.0.0.0 PORT=3840 BATON_NO_BROWSER=1 ./start.sh
+```
 
-# Windows PowerShell
+```powershell
 .\start.ps1 -Port 3841
 ```
 
+</details>
+
 > [!NOTE]
-> **Signing & Checksums**: Windows binaries are not Authenticode-signed, and macOS binaries are ad-hoc signed without Apple notarization, so OS security prompts may appear. Download only from [GitHub Releases](https://github.com/Rosynb666/Baton/releases/tag/v0.4.1) and verify against [SHA256SUMS.txt](https://github.com/Rosynb666/Baton/releases/download/v0.4.1/SHA256SUMS.txt).
+> Windows packages lack an Authenticode signature, and macOS packages use ad-hoc signing without Apple notarization. Your operating system may ask you to verify the publisher. To upgrade, stop the old instance and back up the full `data/` directory. Pending human approvals are preserved, and interrupted runs are marked as failed.
 
-> [!IMPORTANT]
-> **Upgrading from an older version**: Stop the running instance, back up the entire `data/` directory, and copy it into the new release folder before launching. Pending human approvals are preserved; interrupted runs are marked as failed. See [CHANGELOG.md](CHANGELOG.md) for details.
+## Try the Git worktree demo
 
----
+With Git and Python 3.9+ installed, follow the example to create a disposable Git repository and import the workflow. Baton reproduces the failing test, applies a fixed patch in a separate worktree, and reruns the tests. Open the review node to inspect the diff and either apply it to the example repository or discard it. The demo needs no model API key.
+
+The [step-by-step guide](examples/worktree-review/README_EN.md) also shows how to replace the fixed patch with a local Codex or Claude Code CLI that you have installed and signed into.
+
+## Highlights
+
+- **Approve with feedback**. Inspect per-step outputs, timing, and costs. Add a note when approving, or send the work back to an upstream step and keep revision history.
+- **Route on test results**. Choose the next step by exit code, regex, or a JSON field. Set retry limits and a budget for repair loops.
+- **Resume from a node**. Rerun after a prompt or code change and reuse eligible cached results.
+- **Run locally**. Portable builds include the browser UI, and Baton stores workflows and runs in local SQLite by default. Connect model APIs, local agents, and MCP tools as needed.
 
 ## Try the Product Strategy Demo
+
+![Mock run of the Product Strategy workflow](https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/workflow.jpg)
 
 Experience multi-model orchestration and cache-aware resume in under a minute — **no API keys required**:
 
@@ -192,8 +150,8 @@ We are looking for developers interested in long-term co-maintenance of Baton. S
       </p>
     </td>
     <td width="36%" align="center" valign="middle">
-      <a href="docs/assets/qq-group.jpg">
-        <img src="docs/assets/qq-group.jpg" width="188" alt="Baton Maintainer QQ Group QR Code, Group 375274432">
+      <a href="https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/qq-group.jpg">
+        <img src="https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/qq-group.jpg" width="188" alt="Baton Maintainer QQ Group QR Code, Group 375274432">
       </a>
       <br>
       <a href="https://qm.qq.com/q/GjtuJ21ZKK"><strong>Join QQ Group · 375274432</strong></a>
@@ -264,7 +222,7 @@ CLI model logs separate *requested* models from tool-selected models. Always con
 - **Prompt Templates**: Type `{{` inside a user prompt for upstream variable autocomplete (`{{ input }}` merges direct upstream outputs; `{{ step_id.output }}` targets a specific step). Includes full-screen editor and 12-version snapshot diffing.
 - **Execution**: Supports single-node runs, resume from any node, BLAKE3 caching, human checkpoints, and A/B arenas. Parallel approvals resolve sequentially; nested approvals are completed on the parent subflow node.
 - **Local Coding Loop (Git Sandbox & Controlled Auto-Repair)**:
-  - **Git Worktree Sandbox + Built-in Diff Review**: Toggle Git protection on local Agent or sandbox nodes to run edits inside an isolated `git worktree` and temporary branch. Human checkpoints render a syntax-colored unified diff — click **Approve & Apply** to merge changes into your main working tree and clean up, or **Reject & Rollback** to discard everything cleanly.
+  - **Git worktree and diff review**. Enable Git worktree on a compatible local agent or command node to run it in a separate checkout on a temporary branch. At a human checkpoint, review the diff and choose to apply the patch to your main checkout or discard the temporary worktree.
   - **Resume with Feedback**: Edit upstream drafts directly at checkpoints, attach natural-language review annotations that auto-inject into downstream prompts on approval, or send back to any chosen upstream node with round-by-round history diffing.
   - **Conditional Routing & Dual Circuit Breakers**: Route branches by exit code, regex, or structured JSON fields. Sandbox nodes support bounded auto-repair loops with mandatory **Max Retries** and per-run **Budget Cap** — exceeding either suspends cleanly into human review for approval or cancellation.
 - **History & Export**: Switching workflows does not cancel active background runs. Safe-export workflow JSONs (stripping leaked credentials and normalizing host paths to `${WORKSPACE}`), download `REPORT.md` + extracted code ZIP bundles from Run Analytics, or generate local Agent repro bundles.
@@ -339,8 +297,8 @@ Third-party components follow their respective licenses: [Frontend Notices](web/
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg">
-    <img src="docs/assets/divider-light.svg" width="100%" alt="">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/divider-dark.svg">
+    <img src="https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/divider-light.svg" width="100%" alt="">
   </picture>
 </p>
 

@@ -77,6 +77,7 @@ import { RunAnalyticsModal } from './components/RunAnalyticsModal';
 import { RunHistoryModal } from './components/RunHistoryModal';
 import { WorkflowManagerModal } from './components/WorkflowManagerModal';
 import { editorReducer, emptyEditor } from './utils/editor';
+import { isComposingKey } from './utils/keyboard';
 import { autoLayoutWorkflow } from './utils/layout';
 import type {
   AgentCliStatus,
@@ -109,6 +110,27 @@ import { Library, Finder, ProjectList, DRAG_NODE, type Command, type NodeItem } 
 
 const EDGE_TYPES = { baton: BatonEdge };
 const NODE_TYPES = { harnessNode: HarnessNodeCard };
+
+async function findActiveRun(
+  workflowId: string,
+  readRuns: () => Promise<WorkflowRun[]> = () => api.listRuns(workflowId)
+): Promise<WorkflowRun | undefined> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const runs = await Promise.race([
+      readRuns(),
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('检查超时')), 10_000);
+      }),
+    ]);
+    return runs.find((run) =>
+      run.workflow_id === workflowId && !run.parent_run_id &&
+      (run.status === 'running' || run.status === 'waiting_human')
+    );
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 // Use identifier-safe suffixes for templates, including HTTP deployments without randomUUID.
 const uniqueSuffix = () =>
@@ -150,6 +172,10 @@ export default function App() {
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [activeRun, setActiveRun] = useState<WorkflowRun | null>(null);
   const [nodeStates, setNodeStates] = useState<Record<string, NodeRunState>>({});
+  const [runLookup, setRunLookup] = useState<{
+    workflowId: string;
+    status: 'checking' | 'ready' | 'error';
+  } | null>(null);
   const [timeline, setTimeline] = useState<TimelineEntry[]>([]);
   const [showProviders, setShowProviders] = useState(false);
   const [showRouting, setShowRouting] = useState(false);
@@ -192,17 +218,23 @@ export default function App() {
   const libraryRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
   const savedGraphs = useRef(new Map<string, WorkflowGraph>());
-  const runLocked = activeRun?.status === 'running' || activeRun?.status === 'waiting_human';
+  const lookupStatus = runLookup?.workflowId === activeId ? runLookup.status : 'checking';
+  const runLocked =
+    lookupStatus !== 'ready' || activeRun?.status === 'running' || activeRun?.status === 'waiting_human';
   const dirty = !!activeWorkflow && savedGraphs.current.get(activeWorkflow.id) !== activeWorkflow;
   const stopMonitor = useRef<(() => void) | null>(null);
   const runEpoch = useRef(0);
   const pendingAction = useRef(false);
+  const pendingRunRequests = useRef(new Map<string, Promise<unknown>>());
+  const checkingRun = useRef<{ workflowId: string; epoch: number } | null>(null);
+  const deferReviewFor = useRef<string | null>(null);
   const saveQueue = useRef(Promise.resolve());
 
   const detachRun = useCallback(() => {
     stopMonitor.current?.();
     stopMonitor.current = null;
     pendingAction.current = false;
+    deferReviewFor.current = null;
     return ++runEpoch.current;
   }, []);
 
@@ -214,6 +246,7 @@ export default function App() {
       setNodeMeasured({});
       setActiveRun(null);
       setNodeStates({});
+      setRunLookup(null);
       setTimeline([]);
       setViewerNodeId(null);
       setFeedbackEdgeMode(false);
@@ -644,6 +677,44 @@ export default function App() {
     [pushLog]
   );
 
+  const showRecoveredRun = useCallback((run: WorkflowRun) => {
+    // Returning to a canvas should not open the approval panel until asked.
+    deferReviewFor.current = run.status === 'waiting_human' ? run.id : null;
+    setActiveRun(run);
+    setNodeStates(run.node_states);
+    if (run.status === 'running') subscribeRun(run);
+  }, [subscribeRun]);
+
+  const restoreActiveRun = useCallback(async (workflowId: string) => {
+    const epoch = runEpoch.current;
+    if (checkingRun.current?.workflowId === workflowId && checkingRun.current.epoch === epoch) return;
+    const check = { workflowId, epoch };
+    checkingRun.current = check;
+    const isCurrent = () => runEpoch.current === epoch && checkingRun.current === check;
+    setRunLookup({ workflowId, status: 'checking' });
+
+    try {
+      const run = await findActiveRun(workflowId, async () => {
+        // The server may not have recorded a start or approval that is still being sent.
+        await pendingRunRequests.current.get(workflowId)?.catch(() => undefined);
+        return isCurrent() ? api.listRuns(workflowId) : [];
+      });
+      if (!isCurrent()) return;
+      if (run) showRecoveredRun(run);
+      setRunLookup({ workflowId, status: 'ready' });
+    } catch (error) {
+      if (!isCurrent()) return;
+      setRunLookup({ workflowId, status: 'error' });
+      pushLog('err', `无法检查正在运行的工作流：${(error as Error).message}`);
+    } finally {
+      if (checkingRun.current === check) checkingRun.current = null;
+    }
+  }, [showRecoveredRun, pushLog]);
+
+  useEffect(() => {
+    if (activeId) void restoreActiveRun(activeId);
+  }, [activeId, restoreActiveRun]);
+
   // Serialize writes from shortcuts, the Run button and modal actions.
   const persistWorkflow = useCallback(async (original: WorkflowGraph, target = original) => {
     const request = saveQueue.current.then(() => api.saveWorkflow(target));
@@ -679,33 +750,60 @@ export default function App() {
       if (
         !activeWorkflow?.nodes.length ||
         pendingAction.current ||
+        pendingRunRequests.current.has(activeWorkflow.id) ||
         activeRun?.status === 'running' ||
         activeRun?.status === 'waiting_human'
       )
         return;
+      if (lookupStatus !== 'ready') {
+        if (lookupStatus === 'error') void restoreActiveRun(activeWorkflow.id);
+        return;
+      }
+      const workflowId = activeWorkflow.id;
       const epoch = detachRun();
       pendingAction.current = true;
-      try {
+      const request = (async () => {
         await persistWorkflow(activeWorkflow);
         if (runEpoch.current !== epoch) return;
+        // A history entry may be on screen while another run of the same workflow is active.
+        let existingRun: WorkflowRun | undefined;
+        try {
+          existingRun = await findActiveRun(workflowId);
+        } catch (error) {
+          if (runEpoch.current === epoch) setRunLookup({ workflowId, status: 'error' });
+          throw error;
+        }
+        if (runEpoch.current !== epoch) return;
+        if (existingRun) {
+          showRecoveredRun(existingRun);
+          return;
+        }
         setMenu(false);
-        const run = await api.startRun(activeWorkflow.id, {
-          base_run_id: activeRun?.workflow_id === activeWorkflow.id ? activeRun.id : null,
+        return api.startRun(workflowId, {
+          base_run_id: activeRun?.workflow_id === workflowId ? activeRun.id : null,
           only_node_id: opts.onlyNodeId ?? null,
           start_node_id: opts.startNodeId ?? null,
           force_rerun: Boolean(opts.forceRerun),
         });
-        if (runEpoch.current !== epoch || run.workflow_id !== activeWorkflow.id) return;
+      })();
+      pendingRunRequests.current.set(workflowId, request);
+      try {
+        const run = await request;
+        if (!run || runEpoch.current !== epoch || run.workflow_id !== workflowId) return;
         setActiveRun(run);
         setNodeStates(run.node_states);
         if (run.status === 'running') subscribeRun(run);
       } catch (e) {
         if (runEpoch.current === epoch) pushLog('err', `启动运行失败：${(e as Error).message}`);
       } finally {
+        pendingRunRequests.current.delete(workflowId);
         if (runEpoch.current === epoch) pendingAction.current = false;
       }
     },
-    [activeWorkflow, activeRun, detachRun, persistWorkflow, subscribeRun, pushLog]
+    [
+      activeWorkflow, activeRun, detachRun, lookupStatus, persistWorkflow,
+      restoreActiveRun, showRecoveredRun, subscribeRun, pushLog,
+    ]
   );
 
   const handleResumeHitl = useCallback(
@@ -721,7 +819,8 @@ export default function App() {
         !activeRun ||
         activeRun.workflow_id !== activeId ||
         activeRun.status !== 'waiting_human' ||
-        pendingAction.current
+        pendingAction.current ||
+        pendingRunRequests.current.has(activeRun.workflow_id)
       )
         return;
       if (activeRun.parent_run_id) {
@@ -730,8 +829,9 @@ export default function App() {
       }
       const epoch = detachRun();
       pendingAction.current = true;
-      try {
-        await api.resumeHitl(activeRun.id, {
+      const workflowId = activeRun.workflow_id;
+      const request = Promise.resolve().then(() =>
+        api.resumeHitl(activeRun.id, {
           node_id: nodeId,
           expected_updated_at: activeRun.updated_at,
           action,
@@ -739,7 +839,11 @@ export default function App() {
           feedback: feedback ?? null,
           reject_to_node_id: rejectToNodeId ?? null,
           budget_increase_usd: budgetIncreaseUsd ?? null,
-        });
+        })
+      );
+      pendingRunRequests.current.set(workflowId, request);
+      try {
+        await request;
         if (runEpoch.current !== epoch) return;
         const resumed: WorkflowRun = { ...activeRun, status: 'running' };
         setActiveRun(resumed);
@@ -763,6 +867,7 @@ export default function App() {
       } catch (e) {
         if (runEpoch.current === epoch) pushLog('err', `恢复执行失败：${(e as Error).message}`);
       } finally {
+        pendingRunRequests.current.delete(workflowId);
         if (runEpoch.current === epoch) pendingAction.current = false;
       }
     },
@@ -773,7 +878,7 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         e.defaultPrevented ||
-        e.isComposing ||
+        isComposingKey(e) ||
         document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')
       )
         return;
@@ -821,13 +926,13 @@ export default function App() {
         handleSaveWorkflow();
         return;
       }
+      if (isTyping) return;
       if (mod && e.key === 'Enter') {
         e.preventDefault();
         if (activeRun?.status === 'waiting_human') focusReview();
         else if (activeRun?.status !== 'running') startExecution({ forceRerun: false });
         return;
       }
-      if (isTyping) return;
       if (mod && ['k', 'f'].includes(e.key.toLowerCase())) {
         e.preventDefault();
         setInsert(null);
@@ -1392,7 +1497,7 @@ export default function App() {
   useEffect(() => {
     // Loading the same history entry again supplies a fresh snapshot. Reopen
     // its review panel even when the node and iteration have not changed.
-    if (waiting && status === 'waiting_human') focusReview();
+    if (waiting && status === 'waiting_human' && deferReviewFor.current !== activeRun?.id) focusReview();
   }, [waiting, status, activeRun?.id]);
   useEffect(() => {
     if (follow && running && status === 'running') {
@@ -1465,7 +1570,11 @@ export default function App() {
     }
   }
   const action: Command =
-    status === 'running'
+    activeId && lookupStatus === 'checking'
+      ? { title: '正在检查运行状态', icon: RefreshCw, run: () => {} }
+      : activeId && lookupStatus === 'error'
+        ? { title: '重试检查运行状态', icon: RefreshCw, run: () => void restoreActiveRun(activeId) }
+        : status === 'running'
       ? { title: '停止运行', icon: Square, run: stop }
       : status === 'waiting_human'
         ? { title: '审阅并继续', icon: UserCheck, run: focusReview }
@@ -1554,7 +1663,8 @@ export default function App() {
   ];
   const name = activeWorkflow?.name ?? (loading ? '加载中' : '选择工作流');
   const railLabel = ['节点', '提示词', '路由', '复现', '历史', '费用', '接入源', '帮助'];
-  const primaryDisabled = !activeWorkflow || (!runLocked && !activeWorkflow.nodes.length);
+  const primaryDisabled =
+    !activeWorkflow || lookupStatus === 'checking' || (!runLocked && !activeWorkflow.nodes.length);
   const allMock =
     activeWorkflow?.nodes.some(
       (n) => n.kind === 'llm_expert' || n.kind === 'critic_gate' || n.kind === 'model_arena'
@@ -2328,6 +2438,7 @@ export default function App() {
           onSelectRun={(run) => {
             if (run.workflow_id !== activeId) return;
             detachRun();
+            setRunLookup({ workflowId: activeId, status: 'ready' });
             setActiveRun(run);
             setNodeStates(run.node_states);
             requestPanel(undefined);

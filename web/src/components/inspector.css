@@ -622,15 +622,17 @@
   white-space: pre;
   color: var(--text-secondary);
 }
+.git-diff-pre > span {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  min-height: 1.5em;
+}
 .git-diff-pre .diff-line-add {
-  display: inline-block;
-  width: 100%;
   background: rgba(64, 192, 112, 0.16);
   color: #8ce5a9;
 }
 .git-diff-pre .diff-line-del {
-  display: inline-block;
-  width: 100%;
   background: rgba(240, 96, 104, 0.16);
   color: #f8a1a6;
 }

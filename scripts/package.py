@@ -103,6 +103,10 @@ def main():
              'web/THIRD_PARTY_NOTICES.txt', 'qa/README.md', 'qa/smoke.py'}
     files.update(['start.bat', 'start.ps1'] if windows else ['start.sh'])
     files.update(['LICENSE', 'NOTICE.txt'])
+    files.update('examples/worktree-review/' + name for name in (
+        'README.md', 'README_EN.md', 'setup.py', 'worktree-review.baton.json',
+        'fixture/shipping.py', 'fixture/test_shipping.py', 'fixture/apply_fixture_patch.py',
+    ))
     binary = (ROOT / exe).read_bytes()
     verify_binary(args.platform, binary, parser)
     assets = [p for p in (ROOT / 'web/dist').rglob('*') if p.is_file() and p.name != '.DS_Store']

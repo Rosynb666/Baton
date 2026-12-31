@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { isComposingKey } from '../utils/keyboard';
 
 interface BatonModalProps {
   title: string;
@@ -42,6 +43,7 @@ export function BatonModal({ title, subtitle, variant, actions, busy, onClose, c
       aria-labelledby={id}
       aria-describedby={subtitle ? `${id}-description` : undefined}
       onKeyDown={(event) => {
+        if (isComposingKey(event.nativeEvent)) return;
         if (event.key === 'Escape' && !busy && typeof ref.current?.showModal !== 'function') onClose();
       }}
       onCancel={(event) => {

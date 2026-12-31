@@ -1,6 +1,6 @@
 ﻿param(
     [ValidatePattern('^\d+\.\d+\.\d+$')]
-    [string]$Version = "0.4.1",
+    [string]$Version = "0.4.2",
     [switch]$SkipTests,
     [switch]$SkipSmoke,
     [switch]$SkipZip
@@ -115,13 +115,17 @@ try {
         $Candidate = Join-Path $WorkDir "$PkgName.zip"
         $ZipPath = Join-Path $DistDir "$PkgName.zip"
         try {
-            foreach ($SubDir in @("bin", "qa", "web")) {
+            foreach ($SubDir in @("bin", "qa", "web", "examples\worktree-review\fixture")) {
                 [IO.Directory]::CreateDirectory((Join-Path $StageDir $SubDir)) | Out-Null
             }
             $Checksums = foreach ($File in @(
                 "bin\baton.exe", "bin\typescript.cjs", "bin\TypeScript-LICENSE.txt", "bin\TypeScript-NOTICES.txt",
                 "start.bat", "start.ps1", "README.md", "README_EN.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "NOTICE.txt", "THIRD_PARTY_RUST.txt",
-                "web\THIRD_PARTY_NOTICES.txt", "qa\smoke.py", "qa\README.md"
+                "web\THIRD_PARTY_NOTICES.txt", "qa\smoke.py", "qa\README.md",
+                "examples\worktree-review\README.md", "examples\worktree-review\README_EN.md",
+                "examples\worktree-review\setup.py", "examples\worktree-review\worktree-review.baton.json",
+                "examples\worktree-review\fixture\shipping.py", "examples\worktree-review\fixture\test_shipping.py",
+                "examples\worktree-review\fixture\apply_fixture_patch.py"
             )) {
                 $Dest = Join-Path $StageDir $File
                 Copy-Item -LiteralPath (Join-Path $RootDir $File) -Destination $Dest

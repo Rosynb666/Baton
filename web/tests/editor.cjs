@@ -101,6 +101,10 @@ function workflow(id) {
   return { id, name: id, nodes, edges, max_budget_usd: 2 };
 }
 
+function runSnapshot(id, workflow_id, props = {}) {
+  return { id, workflow_id, status: 'running', total_tokens: 0, total_cost_usd: 0, node_states: {}, ...props };
+}
+
 function setupApi() {
   const data = { wf1: workflow('wf1'), wf2: workflow('wf2') };
   const runs = [];
@@ -112,6 +116,7 @@ function setupApi() {
     listPromptPresets: empty,
     listRoutingProfiles: empty,
     listAgents: empty,
+    listRuns: empty,
     saveWorkflow: async (wf) => {
       data[wf.id] = structuredClone(wf);
       return structuredClone(wf);
@@ -119,7 +124,7 @@ function setupApi() {
     startRun: async (workflow_id, req) => {
       const id = 'run-' + (runs.length + 1);
       runs.push({ workflow_id, req, id });
-      return { id, workflow_id, status: 'running', total_tokens: 0, total_cost_usd: 0, node_states: {} };
+      return runSnapshot(id, workflow_id);
     },
     getRun: async (id) => {
       const { workflow_id } = runs.find((r) => r.id === id);
@@ -134,6 +139,7 @@ function setupApi() {
     },
     subscribeRunEvents: (id, onEvent) => {
       const stream = {
+        id,
         closed: false,
         close() {
           this.closed = true;
@@ -168,11 +174,11 @@ async function click(label) {
   assert(!b.disabled, '按钮不可用 ' + label);
   await act(async () => b.click());
 }
-async function press(key) {
+async function press(key, options = {}, target = window) {
   const event = new window.Event('keydown', { bubbles: true, cancelable: true });
-  event.key = key;
+  Object.assign(event, { key, ...options });
   await act(async () => {
-    window.dispatchEvent(event);
+    target.dispatchEvent(event);
   });
 }
 function node(id) {
@@ -198,6 +204,160 @@ function endpoints() {
 }
 
 const cases = [
+  [
+    '首次打开恢复旧版待审批运行，跳过子流程，等待用户主动打开审阅',
+    async () => {
+      const opened = button('节点面板').getAttribute('aria-pressed');
+      await click('审阅并继续');
+      return {
+        actual: [opened, props.InspectorPanel.activeRunId, props.InspectorPanel.node?.id],
+        expected: ['false', 'parent-pending', 'A'],
+      };
+    },
+    () => {
+      api.listRuns = async () => [
+        runSnapshot('child-pending', 'wf1', { status: 'waiting_human', parent_run_id: 'parent-pending' }),
+        runSnapshot('recent-completed', 'wf1', { status: 'completed' }),
+        runSnapshot('parent-pending', 'wf1', {
+          status: 'waiting_human',
+          updated_at: '2026-12-29T00:00:00.500000000Z',
+          node_states: { A: { node_id: 'A', status: 'waiting_human', output: { content: 'draft' } } },
+        }),
+      ];
+    },
+  ],
+  [
+    '切回正在运行的工作流时重新订阅，保留未保存的编辑',
+    async ({ runs, streams }) => {
+      api.listRuns = async (id) => runs.filter((run) => run.workflow_id === id)
+        .map((run) => runSnapshot(run.id, id));
+      await click('运行工作流');
+      await editU();
+      await switchTo('wf2');
+      await switchTo('wf1');
+      await press('Enter', { ctrlKey: true });
+      return {
+        actual: [runs.length, streams[0].closed, streams[1]?.id, node('U').label],
+        expected: [1, true, 'run-1', 'edited'],
+      };
+    },
+  ],
+  [
+    '启动请求返回前切换工作流，可运行另一工作流且再次打开原图时不会启动两次',
+    async ({ runs, streams }) => {
+      let resolveStart;
+      let wf1Starts = 0;
+      const start = api.startRun;
+      api.startRun = (id, request) => {
+        if (id !== 'wf1') return start(id, request);
+        wf1Starts++;
+        return new Promise((resolve) => { resolveStart = () => resolve(start(id, request)); });
+      };
+      api.listRuns = async (id) => runs.filter((run) => run.workflow_id === id)
+        .map((run) => runSnapshot(run.id, id));
+      await click('运行工作流');
+      assert.equal(typeof resolveStart, 'function');
+      await switchTo('wf2');
+      await click('运行工作流');
+      await switchTo('wf1');
+      assert.equal(button('正在检查运行状态').disabled, true);
+      await press('Enter', { ctrlKey: true });
+      await act(async () => resolveStart());
+      await press('Enter', { ctrlKey: true });
+      return {
+        actual: [wf1Starts, runs.map((run) => run.workflow_id), streams.map((stream) => stream.id), streams[0]?.closed],
+        expected: [1, ['wf2', 'wf1'], ['run-1', 'run-2'], true],
+      };
+    },
+  ],
+  [
+    '切图后忽略上一张工作流晚到的活动运行',
+    async ({ streams, runs }) => {
+      await switchTo('wf2');
+      await act(async () => api.finishLookup());
+      await click('运行工作流');
+      return {
+        actual: [runs.map((run) => run.workflow_id), streams.map((stream) => stream.id)],
+        expected: [['wf2'], ['run-1']],
+      };
+    },
+    () => {
+      const pending = new Promise((resolve) => {
+        api.finishLookup = () => resolve([runSnapshot('old-run', 'wf1')]);
+      });
+      api.listRuns = async (id) => id === 'wf1' ? pending : [];
+    },
+  ],
+  [
+    '检查运行状态失败可重试，成功后恢复原运行',
+    async ({ streams }) => {
+      await click('重试检查运行状态');
+      return {
+        actual: [streams[0]?.id, button('停止运行').disabled],
+        expected: ['restored-run', false],
+      };
+    },
+    () => {
+      let queries = 0;
+      api.listRuns = async () => {
+        if (++queries === 1) throw Error('temporary connection failure');
+        return [runSnapshot('restored-run', 'wf1')];
+      };
+    },
+  ],
+  [
+    '载入旧的已完成快照后，运行快捷键仍恢复该图正在执行的任务',
+    async ({ runs, streams }) => {
+      api.listRuns = async (id) => runs.filter((run) => run.workflow_id === id)
+        .map((run) => runSnapshot(run.id, id));
+      await click('运行工作流');
+      await click('运行历史记录');
+      await act(async () => {
+        props.RunHistoryModal.onSelectRun(runSnapshot('past-run', 'wf1', { status: 'completed' }));
+        props.RunHistoryModal.onClose();
+      });
+      assert.equal(props.InspectorPanel.activeRunId, 'past-run');
+      await press('Enter', { metaKey: true });
+      return {
+        actual: [runs.length, streams[0].closed, streams[1]?.id, props.InspectorPanel.activeRunId],
+        expected: [1, true, 'run-1', 'run-1'],
+      };
+    },
+  ],
+  [
+    '无正在运行的任务时，从旧快照单跑继续使用该快照作为基准',
+    async ({ runs }) => {
+      await click('运行历史记录');
+      await act(async () => {
+        props.RunHistoryModal.onSelectRun(runSnapshot('past-run', 'wf1', { status: 'completed' }));
+        props.RunHistoryModal.onClose();
+      });
+      await act(async () => props.InspectorPanel.onRunSingle('A', false));
+      return {
+        actual: [runs.length, runs[0]?.req.base_run_id, runs[0]?.req.only_node_id],
+        expected: [1, 'past-run', 'A'],
+      };
+    },
+  ],
+  [
+    '输入和输入法组合期间 Ctrl / Cmd+Enter 不启动工作流，画布快捷键仍可运行',
+    async ({ runs }) => {
+      const input = document.body.appendChild(document.createElement('input'));
+      try {
+        await press('Enter', { ctrlKey: true }, input);
+        assert.equal(runs.length, 0, '文本输入期间不应启动运行');
+        await press('Enter', { metaKey: true, keyCode: 229 });
+        assert.equal(runs.length, 0, '输入法确认期间不应启动运行');
+        await press('Enter', { metaKey: true });
+        return {
+          actual: runs.map((run) => run.workflow_id),
+          expected: ['wf1'],
+        };
+      } finally {
+        input.remove();
+      }
+    },
+  ],
   [
     '框选节点与相连边后 Delete 删除所选节点及全部关联边',
     async () => {
@@ -557,11 +717,12 @@ const cases = [
 async function main() {
   const App = await loadApp();
   let failures = 0;
-  for (const [name, run] of cases) {
+  for (const [name, run, beforeRender] of cases) {
     const state = setupApi();
     const root = createRoot(document.getElementById('root'));
     let result;
     try {
+      beforeRender?.();
       await act(async () => {
         root.render(React.createElement(React.StrictMode, null, React.createElement(App)));
       });

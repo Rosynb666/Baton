@@ -1,4 +1,4 @@
-Baton Web 0.4.1 | Third-party notices
+Baton Web 0.4.2 | Third-party notices
 
 This file covers the 28 npm packages in the production dependency tree
 of web/package-lock.json, including transitive packages and type definitions.
