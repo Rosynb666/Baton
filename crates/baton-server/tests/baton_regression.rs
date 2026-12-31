@@ -559,7 +559,7 @@ mod regression {
     #[tokio::test]
     async fn b17_relative_agent_bundle_files_are_resolvable() {
         // 只在新建的相对目录中用 shell 内建 test 检查两个文件，不启动任何外部模型。
-        let dir = format!("baton-bundle-check-{}", uuid::Uuid::new_v4());
+        let dir = format!("baton bundle check {}", uuid::Uuid::new_v4());
         std::fs::create_dir(&dir).unwrap();
         #[cfg(target_os = "windows")]
         let check_cmd = r#"if exist "{{runbook}}" (if exist "{{manifest}}" (exit /b 0) else (exit /b 1)) else (exit /b 1)"#;
@@ -581,7 +581,10 @@ mod regression {
             && std::path::Path::new(&out.manifest_path).is_file();
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(created && out.executed);
-        assert_eq!(out.execution_status, "completed", "created={created}, command={}", out.launch_command);
+        assert_eq!(
+            out.execution_status, "completed",
+            "created={created}, command={}, stderr={}", out.launch_command, out.stderr_preview
+        );
     }
 
     #[test]

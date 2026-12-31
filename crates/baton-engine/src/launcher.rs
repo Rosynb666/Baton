@@ -726,7 +726,13 @@ pub async fn launch_or_export_at(
                 #[cfg(target_os = "windows")]
                 let mut cmd = {
                     let lower = resolved_bin.to_lowercase();
-                    if lower.ends_with(".cmd") || lower.ends_with(".bat") {
+                    if req.agent == AgentHarnessKind::CustomCli && binary == "cmd" {
+                        // cmd.exe parses a command string, not a C runtime argv.
+                        // /S removes the outer quotes and keeps quoted paths intact.
+                        let mut c = Command::new(&resolved_bin);
+                        c.args(["/D", "/S", "/C"]).raw_arg(format!(r#""{launch_command}""#));
+                        c
+                    } else if lower.ends_with(".cmd") || lower.ends_with(".bat") {
                         let mut c = Command::new("cmd");
                         c.arg("/C").arg(&resolved_bin).args(&args);
                         c
@@ -840,7 +846,7 @@ fn build_desktop_launch_command(app_target: &str, bundle_dir: &Path, runbook_pat
     }
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
-        let _ = bundle_dir;
+        let _ = (app_target, bundle_dir);
         format!("xdg-open \"{}\"", runbook_path.display())
     }
 }
@@ -1318,7 +1324,17 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(ds_res.launch_mode_used, AgentLaunchMode::Desktop);
-        assert!(ds_res.launch_command.contains("DeepSeek"));
+        assert!(Path::new(&ds_res.runbook_path).is_file());
+        // macOS and Windows target the app. Linux exports a command to open the runbook.
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        let app = ds_res.desktop_app_path.as_deref().unwrap_or("DeepSeek Harness");
+        #[cfg(target_os = "macos")]
+        let expected = format!(r#"open -a "{app}" "{}""#, ds_res.bundle_dir);
+        #[cfg(target_os = "windows")]
+        let expected = format!(r#"cmd /C start "" "{app}" "{}""#, ds_res.bundle_dir);
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        let expected = format!(r#"xdg-open "{}""#, ds_res.runbook_path);
+        assert_eq!(ds_res.launch_command, expected);
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }
