@@ -8,7 +8,9 @@ Baton is a local workflow canvas that connects CLI agents, test commands, and hu
 
 [Download v0.4.2](#download--quick-start) · [Try without an API key](#try-the-git-worktree-demo) · [Build from source](#build-from-source)
 
-[![Baton recording. Reproduce a free-shipping threshold bug, fix it in a Git worktree, run tests, review the diff, and apply.](https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/worktree-demo.gif)](https://github.com/Rosynb666/Baton/blob/v0.4.2/docs/assets/worktree-demo.gif)
+[![Baton pauses at a review node and shows the one-line fix in the Git worktree](https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/Baton-worktree-preview.png)](https://github.com/Rosynb666/Baton/blob/main/docs/assets/Baton-worktree-demo.mp4)
+
+[Watch the 30-second demo (MP4)](https://github.com/Rosynb666/Baton/blob/main/docs/assets/Baton-worktree-demo.mp4) · [View GIF](https://github.com/Rosynb666/Baton/blob/v0.4.2/docs/assets/worktree-demo.gif)
 
 This 30-second recording follows a free-shipping threshold bug from a failing assertion to an approved diff. The workflow applies a fixed patch and runs the regression tests locally.
 

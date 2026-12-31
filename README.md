@@ -8,7 +8,9 @@ Baton 是本地运行的工作流画布。你可以把命令行 Agent、测试�
 
 [下载 v0.4.2](#下载与启动) · [免密钥试跑](#试跑-git-worktree-示例) · [从源码构建](#从源码构建)
 
-[![Baton 实录。复现免运费边界错误，在 Git worktree 中修复，跑测试，审阅 Diff 并应用。](https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/worktree-demo.gif)](https://github.com/Rosynb666/Baton/blob/v0.4.2/docs/assets/worktree-demo.gif)
+[![Baton 审阅节点显示 Git worktree 中的一行修复，等待人工审批](https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/Baton-worktree-preview.png)](https://github.com/Rosynb666/Baton/blob/main/docs/assets/Baton-worktree-demo.mp4)
+
+[观看 30 秒视频（MP4）](https://github.com/Rosynb666/Baton/blob/main/docs/assets/Baton-worktree-demo.mp4) · [查看 GIF](https://github.com/Rosynb666/Baton/blob/v0.4.2/docs/assets/worktree-demo.gif)
 
 约 30 秒实录。订单金额恰好达到免运费门槛时，测试失败。示例在独立 worktree 中应用固定补丁，跑通回归测试，再提交 Diff 给你审批。
 
