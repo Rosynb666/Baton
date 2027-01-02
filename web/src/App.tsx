@@ -111,10 +111,10 @@ import { Library, Finder, ProjectList, DRAG_NODE, type Command, type NodeItem } 
 const EDGE_TYPES = { baton: BatonEdge };
 const NODE_TYPES = { harnessNode: HarnessNodeCard };
 
-async function findActiveRun(
+async function findRunCandidates(
   workflowId: string,
   readRuns: () => Promise<WorkflowRun[]> = () => api.listRuns(workflowId)
-): Promise<WorkflowRun | undefined> {
+) {
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     const runs = await Promise.race([
@@ -123,10 +123,11 @@ async function findActiveRun(
         timeout = setTimeout(() => reject(new Error('检查超时')), 10_000);
       }),
     ]);
-    return runs.find((run) =>
-      run.workflow_id === workflowId && !run.parent_run_id &&
-      (run.status === 'running' || run.status === 'waiting_human')
-    );
+    const rootRuns = runs.filter((run) => run.workflow_id === workflowId && !run.parent_run_id);
+    return {
+      active: rootRuns.find((run) => run.status === 'running' || run.status === 'waiting_human'),
+      latestCompleted: rootRuns.find((run) => run.status === 'completed'),
+    };
   } finally {
     clearTimeout(timeout);
   }
@@ -694,7 +695,7 @@ export default function App() {
     setRunLookup({ workflowId, status: 'checking' });
 
     try {
-      const run = await findActiveRun(workflowId, async () => {
+      const { active: run } = await findRunCandidates(workflowId, async () => {
         // The server may not have recorded a start or approval that is still being sent.
         await pendingRunRequests.current.get(workflowId)?.catch(() => undefined);
         return isCurrent() ? api.listRuns(workflowId) : [];
@@ -766,21 +767,19 @@ export default function App() {
         await persistWorkflow(activeWorkflow);
         if (runEpoch.current !== epoch) return;
         // A history entry may be on screen while another run of the same workflow is active.
-        let existingRun: WorkflowRun | undefined;
-        try {
-          existingRun = await findActiveRun(workflowId);
-        } catch (error) {
+        const candidates = await findRunCandidates(workflowId).catch((error) => {
           if (runEpoch.current === epoch) setRunLookup({ workflowId, status: 'error' });
           throw error;
-        }
+        });
         if (runEpoch.current !== epoch) return;
-        if (existingRun) {
-          showRecoveredRun(existingRun);
+        if (candidates.active) {
+          showRecoveredRun(candidates.active);
           return;
         }
+        const baseRunId = activeRun?.workflow_id === workflowId ? activeRun.id : null;
         setMenu(false);
         return api.startRun(workflowId, {
-          base_run_id: activeRun?.workflow_id === workflowId ? activeRun.id : null,
+          base_run_id: baseRunId ?? (opts.startNodeId ? candidates.latestCompleted?.id ?? null : null),
           only_node_id: opts.onlyNodeId ?? null,
           start_node_id: opts.startNodeId ?? null,
           force_rerun: Boolean(opts.forceRerun),
@@ -794,7 +793,10 @@ export default function App() {
         setNodeStates(run.node_states);
         if (run.status === 'running') subscribeRun(run);
       } catch (e) {
-        if (runEpoch.current === epoch) pushLog('err', `启动运行失败：${(e as Error).message}`);
+        if (runEpoch.current === epoch) {
+          pushLog('err', `启动运行失败：${(e as Error).message}`);
+          setTray(true);
+        }
       } finally {
         pendingRunRequests.current.delete(workflowId);
         if (runEpoch.current === epoch) pendingAction.current = false;

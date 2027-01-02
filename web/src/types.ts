@@ -358,6 +358,7 @@ export interface WorkflowRun {
   workflow_id: string;
   status: RunStatus;
   node_states: Record<string, NodeRunState>;
+  progress_total?: number;
   total_cost_usd: number;
   total_tokens: number;
   cached_tokens_saved?: number;

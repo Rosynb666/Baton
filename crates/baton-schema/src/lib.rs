@@ -668,6 +668,9 @@ pub struct WorkflowRun {
     pub pending_node_ids: Option<Vec<String>>,
     pub status: RunStatus,
     pub node_states: HashMap<String, NodeRunState>,
+    /// Number of participating nodes before cancellation resets unfinished nodes to idle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress_total: Option<usize>,
     pub total_cost_usd: f64,
     pub total_tokens: u32,
     #[serde(default)]

@@ -223,6 +223,16 @@ impl HarnessEngine {
                 if let Some(text) = req.input_overrides.get(&node.id) {
                     node.config.input_text = text.clone();
                 }
+                if target_set.contains(&node.id)
+                    && node.config.input_text.trim().is_empty()
+                    && !node.config.attachments.iter().any(|attachment| match attachment.kind {
+                        AttachmentKind::Image => attachment.base64_data.as_deref()
+                            .is_some_and(|data| !data.trim().is_empty()),
+                        _ => !attachment.content_text.trim().is_empty(),
+                    })
+                {
+                    return Err(anyhow!("请在“{}”填写任务输入或添加附件后再运行。", node.label));
+                }
             }
         }
         let run = WorkflowRun {
@@ -233,6 +243,7 @@ impl HarnessEngine {
             pending_node_ids: None,
             status: RunStatus::Running,
             node_states,
+            progress_total: None,
             total_cost_usd: 0.0,
             total_tokens: 0,
             cached_tokens_saved: 0,
@@ -2098,13 +2109,17 @@ impl HarnessEngine {
                 }
 
                 let images = collect_upstream_images(upstream_artifacts);
+                let mut domain_hint = format!("{} {}", node.domain_tag, node.label);
+                if node.kind == NodeKind::CriticGate {
+                    domain_hint.insert_str(0, "critic ");
+                }
                 let req = CompletionRequest {
                     model: model.clone(),
                     system_prompt: system_prompt.to_string(),
                     user_prompt: user_prompt.to_string(),
                     temperature: node.config.temperature,
                     max_tokens: node.config.max_tokens,
-                    domain_hint: format!("{} {}", node.domain_tag, node.label),
+                    domain_hint,
                     iteration,
                     images,
                     workdir: active_git_sandbox
@@ -2189,6 +2204,12 @@ impl HarnessEngine {
         event_tx: &broadcast::Sender<RunEvent>,
     ) -> WorkflowRun {
         run.pending_node_ids = None;
+        run.progress_total = Some(
+            run.node_states
+                .values()
+                .filter(|st| st.status != NodeRunStatus::Idle)
+                .count(),
+        );
         for st in run.node_states.values_mut() {
             if matches!(st.status, NodeRunStatus::Running | NodeRunStatus::Pending | NodeRunStatus::WaitingHuman) {
                 st.status = NodeRunStatus::Idle;
@@ -3182,9 +3203,9 @@ mod tests {
                 },
                 WorkflowNode {
                     id: "critic".into(),
-                    label: "Critic Reviewer".into(),
+                    label: "质量验收".into(),
                     kind: NodeKind::CriticGate,
-                    domain_tag: "critic".into(),
+                    domain_tag: "research".into(),
                     position: Position::default(),
                     config: NodeConfig {
                         provider_id: Some("mock-demo".into()),
@@ -3219,6 +3240,8 @@ mod tests {
         assert_eq!(finished.node_states["paper"].iteration, 2);
         assert_eq!(finished.node_states["critic"].iteration, 2);
         assert_eq!(finished.node_states["critic"].status, NodeRunStatus::Passed);
+        let review = finished.node_states["critic"].output.as_ref().unwrap();
+        assert!(review.content.contains("公式"));
 
         let (run2, targets2) = engine.prepare_run(&graph, &req).unwrap();
         let finished2 = engine
@@ -3734,6 +3757,7 @@ mod tests {
             .unwrap();
         assert_eq!(discarded.status, RunStatus::Cancelled);
         assert_eq!(discarded.node_states["review"].status, NodeRunStatus::Idle);
+        assert_eq!(discarded.progress_total, Some(graph.nodes.len()));
         assert_eq!(tokio::fs::read_to_string(project.join("app.txt")).await.unwrap(), "v1\n");
 
         // 2. Run again -> Approve -> applies patch cleanly to main repo!

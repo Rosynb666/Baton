@@ -74,6 +74,9 @@ export function RunConsole({
     return () => clearInterval(timer);
   }, [run?.status, run?.id]);
   const all = Object.values(states).filter((s) => s.status !== 'idle');
+  const snapshotTotal = run?.progress_total ??
+    Object.values(run?.node_states ?? {}).filter((s) => s.status !== 'idle').length;
+  const total = Math.max(all.length, snapshotTotal);
   const finished = all.filter((s) => ['passed', 'cached', 'skipped'].includes(s.status)).length;
   const errors = all.filter((s) => s.status === 'failed');
   const active = all.find((s) => s.status === 'waiting_human') || all.find((s) => s.status === 'running');
@@ -101,8 +104,8 @@ export function RunConsole({
         </span>
         {run && (
           <span className="console-progress">
-            <progress value={finished} max={Math.max(1, all.length)} />
-            {finished} / {all.length}
+            <progress value={finished} max={Math.max(1, total)} />
+            {finished} / {total}
           </span>
         )}
         {detail && (

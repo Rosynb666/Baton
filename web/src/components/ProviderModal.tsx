@@ -14,6 +14,11 @@ interface ProviderModalProps {
 }
 
 const isLocalAgent = (kind: ProviderKind) => kind === 'agent_cli' || kind === 'agent_desktop';
+const apiKeyPlaceholders = {
+  openai_compatible: '${OPENAI_API_KEY}',
+  anthropic: '${ANTHROPIC_API_KEY}',
+  gemini: '${GEMINI_API_KEY}',
+};
 
 export const ProviderModal: React.FC<ProviderModalProps> = ({
   providers,
@@ -365,12 +370,13 @@ export const ProviderModal: React.FC<ProviderModalProps> = ({
                               ? 'text'
                               : 'password'
                           }
-                          placeholder="输入密钥或 ${OPENAI_API_KEY}"
+                          placeholder={'输入密钥或 ' + apiKeyPlaceholders[p.kind]}
+                          aria-describedby="provider-api-key-help"
                           value={p.api_key}
                           onChange={(e) => updateDraft(idx, { api_key: e.target.value })}
                         />
-                        <span className="count-meta">
-                          支持环境变量占位符如 {'${OPENAI_API_KEY}'}；明文密钥优先写入系统钥匙串，不落盘到工作流与快照。
+                        <span id="provider-api-key-help" className="count-meta">
+                          支持环境变量占位符如 {apiKeyPlaceholders[p.kind]}；明文密钥优先写入系统钥匙串，不落盘到工作流与快照。
                         </span>
                       </div>
                     </div>

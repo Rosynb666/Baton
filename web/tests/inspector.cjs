@@ -45,6 +45,7 @@ function loadComponents() {
         export * from './src/components/ProviderModal';
         export * from './src/components/PromptLibraryModal';
         export * from './src/components/WorkflowManagerModal';
+        export * from './src/workbench/RunConsole';
         export * from './src/utils/agent';
         export { api } from './src/api';
       `,
@@ -64,7 +65,7 @@ function loadComponents() {
 
 const {
   InspectorPanel, upstreamNodes, promptVariables, AgentLaunchModal, ProviderModal, PromptLibraryModal, WorkflowManagerModal,
-  parseCliArgs, formatCliArgs, api,
+  RunConsole, parseCliArgs, formatCliArgs, api,
 } = loadComponents();
 const kinds = [
   'input',
@@ -324,7 +325,12 @@ async function mountDialog(t, Component, props) {
     await act(async () => root.unmount());
     container.remove();
   });
-  await act(async () => root.render(createElement(Component, { onClose() {}, ...props })));
+  const render = async (changes) => {
+    props = { ...props, ...changes };
+    await act(async () => root.render(createElement(Component, { onClose() {}, ...props })));
+  };
+  await render();
+  return { container, render };
 }
 
 async function edit(selector, value) {
@@ -438,6 +444,54 @@ test('接入源保留大写模型名和逗号原文，测试及保存时才解�
   await click('测试并获取模型');
   await click('同步发现的 2 个模型');
   assert.equal(document.querySelector(models).value, 'NEW-A,NEW-B');
+});
+
+test('API 密钥的占位符和说明使用当前协议的环境变量', async (t) => {
+  await mountDialog(t, ProviderModal, {
+    providers: [{
+      id: 'test-provider', kind: 'openai_compatible', name: '测试接入源',
+      api_key: '', base_url: 'https://example.invalid', default_models: [], enabled: true,
+    }],
+  });
+  const check = (placeholder) => {
+    const input = document.querySelector('#provider-field-5');
+    assert.equal(input.placeholder, '输入密钥或 ' + placeholder);
+    assert.ok(document.getElementById(input.getAttribute('aria-describedby')).textContent.includes(placeholder));
+  };
+  check('${OPENAI_API_KEY}');
+  await edit('#provider-field-1', 'anthropic');
+  check('${ANTHROPIC_API_KEY}');
+  await edit('#provider-field-1', 'gemini');
+  check('${GEMINI_API_KEY}');
+});
+
+test('拒绝回滚后进度保留审批节点，先前未参与的节点仍不计入', async (t) => {
+  const states = {
+    a: { node_id: 'a', status: 'passed' },
+    b: { node_id: 'b', status: 'cached' },
+    c: { node_id: 'c', status: 'passed' },
+    review: { node_id: 'review', status: 'waiting_human' },
+    outside: { node_id: 'outside', status: 'idle' },
+  };
+  const waiting = {
+    id: 'run-1', status: 'waiting_human', node_states: states, total_tokens: 0, total_cost_usd: 0,
+  };
+  const cancelledStates = { ...states, review: { node_id: 'review', status: 'idle' } };
+  const { container, render } = await mountDialog(t, RunConsole, {
+    run: waiting, states, entries: [], open: false,
+  });
+  const check = () => {
+    assert.equal(container.querySelector('.console-progress').textContent.trim(), '3 / 4');
+    assert.equal(container.querySelector('progress').getAttribute('max'), '4');
+  };
+  check();
+  await render({ states: cancelledStates });
+  check();
+  await render({
+    run: { ...waiting, status: 'cancelled', progress_total: 4, node_states: cancelledStates },
+  });
+  assert.equal(container.querySelector('.summary-status').textContent, '已停止');
+  check();
 });
 
 test('提示词模板保留推荐模型原文，保存或套用时再解析', async (t) => {

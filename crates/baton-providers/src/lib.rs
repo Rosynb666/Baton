@@ -749,26 +749,7 @@ impl ModelGateway {
         let hint = req.domain_hint.to_lowercase();
         let response = if hint.contains("critic") || hint.contains("review") || hint.contains("审稿")
         {
-            if req.iteration <= 1 {
-                json!({
-                    "score": 7.4,
-                    "verdict": "revise",
-                    "issues": [
-                        "需补充前后端契约/参数边界的一致性说明（如错误码或条件数 kappa=5.0）。",
-                        "请将沙盒实际验证通过的结果指标显式写入最终产物，消除返工隐患。"
-                    ],
-                    "summary": "主体结构完整，补充契约与实测映射细节后即可通过审查。"
-                })
-                .to_string()
-            } else {
-                json!({
-                    "score": 9.4,
-                    "verdict": "pass",
-                    "issues": [],
-                    "summary": "修订版已完整对齐上游架构契约、数学公式与沙盒实测结果，逻辑严密，建议放行。"
-                })
-                .to_string()
-            }
+            mock_review(req, &hint)
         } else if hint.contains("ai_eng") || hint.contains("agent") || hint.contains("rag") {
             r#"## AI Agent / RAG 检索与评测引擎设计 (Model: GPT / Claude AI Systems Expert)
 
@@ -1175,6 +1156,90 @@ Executing our deterministic numerical verification script in the Harness Python 
     }
 }
 
+fn mock_review(req: &CompletionRequest, hint: &str) -> String {
+    // Built-in review nodes share the `critic` routing tag. Use their label and
+    // review instructions to choose feedback that fits the deliverable.
+    let focus = format!("{hint} {}", req.system_prompt.to_lowercase());
+    let has_phrase = |phrases: &[&str]| phrases.iter().any(|phrase| focus.contains(*phrase));
+    let has_word = |words: &[&str]| {
+        focus
+            .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+            .any(|word| words.contains(&word))
+    };
+    let (issues, pass_summary) = if has_word(&["product", "prd"]) || has_phrase(&["产品评审"]) {
+        (
+            [
+                "请逐项标注原型对应的 PRD P0 需求及验收条件。",
+                "请补齐首次使用、加载失败和重试流程，并明确本期范围。",
+            ],
+            "修订后的原型覆盖 PRD P0 验收条件和异常状态，产品范围清楚，建议通过评审。",
+        )
+    } else if has_word(&["rag", "ai_eng"])
+        || has_phrase(&["prompt-injection isolation", "安全审计与联调"])
+    {
+        (
+            [
+                "请补充对检索内容隔离和工具参数校验的验证用例。",
+                "请说明检索为空或工具超时时，服务和控制台如何降级。",
+            ],
+            "修订版补齐检索隔离、工具校验和降级用例，服务与控制台的处理一致，建议通过审计。",
+        )
+    } else if has_word(&["refactor", "refactoring"])
+        || has_phrase(&["behavioral parity", "工程交付审查", "重构"])
+    {
+        (
+            [
+                "请补充重构前后在空输入与兼容性边界上的行为等价用例。",
+                "请列出性能基准的对照条件，并写明出现回归时的回滚步骤。",
+            ],
+            "修订版补齐行为等价测试和性能基准，回滚步骤明确，建议通过交付审查。",
+        )
+    } else if has_phrase(&["frontend/backend", "full-stack", "fullstack", "联调审查", "全栈"]) {
+        (
+            [
+                "请逐项核对前后端接口字段、可空值和错误码。",
+                "请补充加载、空结果、请求失败三种状态的联调用例。",
+            ],
+            "修订版对齐前后端接口字段和错误处理，联调用例覆盖主要边界状态，建议通过审查。",
+        )
+    } else if has_word(&["paper", "research", "manuscript"])
+        || has_phrase(&["formula-to-prose", "formula symbols", "论文", "科研", "审稿"])
+    {
+        (
+            [
+                "请统一正文和公式的变量定义与适用假设。",
+                "请将论文中的实验指标与沙盒验证结果逐项对应，并说明结论的适用范围。",
+            ],
+            "修订稿已统一公式与正文的变量定义，实验指标与沙盒验证结果能够对应，建议通过审稿。",
+        )
+    } else {
+        (
+            [
+                "请逐项说明交付内容如何满足上游需求和验收条件。",
+                "请补充边界情况与对应的验证结果。",
+            ],
+            "修订版已明确需求与交付内容的对应关系，并补齐边界情况的验证结果，建议通过评审。",
+        )
+    };
+
+    if req.iteration <= 1 {
+        json!({
+            "score": 7.4,
+            "verdict": "revise",
+            "issues": issues,
+            "summary": "交付内容主体完整，请补齐下列检查项后再次评审。"
+        })
+    } else {
+        json!({
+            "score": 9.4,
+            "verdict": "pass",
+            "issues": [],
+            "summary": pass_summary
+        })
+    }
+    .to_string()
+}
+
 /// The UI appends deltas. After a partial attempt, it must receive the next
 /// attempt through NodeCompleted only, which replaces the entire preview.
 struct OutputDeltas {
@@ -1379,6 +1444,50 @@ mod response_tests {
         let chunks = input.as_bytes().chunks(7).map(Ok::<_, ()>);
         let events = futures::stream::iter(chunks).eventsource();
         decode_sse(api, events, &request(), &mut OutputDeltas::new(None)).await
+    }
+
+    #[tokio::test]
+    async fn mock_reviews_match_the_deliverable_in_both_rounds() {
+        let gateway = ModelGateway::new();
+        let cases = [
+            ("critic 产品评审门控", "", "PRD"),
+            ("critic", "Check frontend/backend contract alignment.", "前后端"),
+            ("critic", "Full-Stack QA Auditor. Verify prompt-injection isolation.", "检索"),
+            ("critic", "Verify behavioral parity and rollback safety.", "等价"),
+            ("critic 审稿人2号", "Audit formula symbols and experiments.", "公式"),
+            ("critic", "Check production rollout coverage and logic.", "边界情况"),
+        ];
+
+        for (hint, system_prompt, expected) in cases {
+            let mut req = request();
+            req.domain_hint = hint.into();
+            req.system_prompt = system_prompt.into();
+            // A reviewer can receive upstream text on any topic. The configured
+            // review still decides which demo feedback to generate.
+            req.user_prompt = "Research experiments, PRD, and tool call data".into();
+            let mut deltas = OutputDeltas::new(None);
+            let (first, _, _) = gateway.call_mock(&req, &mut deltas).await.unwrap();
+            let first_json: Value = serde_json::from_str(&first).unwrap();
+            assert_eq!(first_json["score"], 7.4);
+            assert_eq!(first_json["verdict"], "revise");
+            assert_eq!(first_json["issues"].as_array().unwrap().len(), 2);
+            assert!(first_json["issues"].to_string().contains(expected), "{first}");
+
+            req.iteration = 2;
+            let (second, _, _) = gateway.call_mock(&req, &mut deltas).await.unwrap();
+            let second_json: Value = serde_json::from_str(&second).unwrap();
+            assert_eq!(second_json["score"], 9.4);
+            assert_eq!(second_json["verdict"], "pass");
+            assert_eq!(second_json["issues"], json!([]));
+            assert!(second_json["summary"].as_str().unwrap().contains(expected), "{second}");
+
+            if expected != "公式" {
+                for research_term in ["公式", "沙盒", "kappa"] {
+                    assert!(!first.contains(research_term), "{first}");
+                    assert!(!second.contains(research_term), "{second}");
+                }
+            }
+        }
     }
 
     #[tokio::test]

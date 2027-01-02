@@ -340,6 +340,33 @@ const cases = [
     },
   ],
   [
+    '重新打开工作流后修改提示词并续跑，使用本工作流最近完成的根运行',
+    async ({ data, runs }) => {
+      assert.equal(props.InspectorPanel.activeRunId, null);
+      const user_template = '{{ X.output }}\n补充验收标准';
+      const current = node('A');
+      await act(async () => props.InspectorPanel.onUpdateNode({
+        ...current,
+        config: { ...current.config, user_template },
+      }));
+      await act(async () => props.InspectorPanel.onRunFromHere('A'));
+      assert.equal(data.wf1.nodes.find((n) => n.id === 'A').config.user_template, user_template);
+      return {
+        actual: [runs.length, runs[0]?.req.base_run_id, runs[0]?.req.start_node_id],
+        expected: [1, 'prior-completed', 'A'],
+      };
+    },
+    () => {
+      api.listRuns = async () => [
+        runSnapshot('recent-failure', 'wf1', { status: 'failed' }),
+        runSnapshot('unrelated-completed', 'wf2', { status: 'completed' }),
+        runSnapshot('child-completed', 'wf1', { status: 'completed', parent_run_id: 'prior-completed' }),
+        runSnapshot('prior-completed', 'wf1', { status: 'completed' }),
+        runSnapshot('older-completed', 'wf1', { status: 'completed' }),
+      ];
+    },
+  ],
+  [
     '输入和输入法组合期间 Ctrl / Cmd+Enter 不启动工作流，画布快捷键仍可运行',
     async ({ runs }) => {
       const input = document.body.appendChild(document.createElement('input'));

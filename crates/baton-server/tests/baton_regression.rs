@@ -100,6 +100,45 @@ mod regression {
     }
 
     #[tokio::test]
+    async fn blank_task_input_is_rejected_before_creating_a_run() {
+        let s = state();
+        let mut wf = graph("task", vec![input("idea", " \n\t")], &[]);
+        wf.nodes[0].label = "产品构想输入".into();
+        s.store.upsert_workflow(&wf).unwrap();
+
+        let response = start_run(
+            State(s.clone()),
+            Path(wf.id.clone()),
+            Json(StartRunRequest { force_rerun: true, ..Default::default() }),
+        ).await.into_response();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let bytes = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+        let error: Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(error["error"].as_str().unwrap().contains("产品构想输入"));
+        assert!(s.store.list_runs_for_workflow(&wf.id).unwrap().is_empty());
+
+        let response = start_run(
+            State(s.clone()),
+            Path(wf.id.clone()),
+            Json(StartRunRequest {
+                input_overrides: [("idea".into(), "实际任务".into())].into(),
+                ..Default::default()
+            }),
+        ).await.into_response();
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+
+        wf.nodes[0].config.attachments = vec![serde_json::from_value(json!({
+            "id": "brief",
+            "name": "brief.txt",
+            "content_text": "需求描述"
+        })).unwrap()];
+        s.store.upsert_workflow(&wf).unwrap();
+        let response = start_run(State(s), Path(wf.id), Json(StartRunRequest::default()))
+            .await.into_response();
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+    }
+
+    #[tokio::test]
     async fn draft_export_sanitizes_unsaved_edits_without_overwriting_the_saved_graph() {
         let s = state();
         let mut wf = graph("draft", vec![input("text", "saved")], &[]);
