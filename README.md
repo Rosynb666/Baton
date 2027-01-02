@@ -8,9 +8,12 @@ Baton 是本地运行的工作流画布。你可以把命令行 Agent、测试�
 
 [下载 v0.4.3](#下载与启动) · [免密钥试跑](#试跑-git-worktree-示例) · [从源码构建](#从源码构建)
 
-[![Baton 审阅节点显示 Git worktree 中的一行修复，等待人工审批](https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/Baton-worktree-preview.png)](https://github.com/Rosynb666/Baton/blob/main/docs/assets/Baton-worktree-demo.mp4)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/worktree-review-dark.webp">
+  <img src="https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/worktree-review-light.webp" alt="Baton v0.4.3 的四节点免运费修复工作流，回归测试通过后在检查器中展示 shipping.py 的 Diff，等待人工审阅。">
+</picture>
 
-[观看 30 秒视频（MP4）](https://github.com/Rosynb666/Baton/blob/main/docs/assets/Baton-worktree-demo.mp4) · [查看 GIF](https://github.com/Rosynb666/Baton/blob/v0.4.2/docs/assets/worktree-demo.gif)
+[观看 v0.4.2 的 30 秒演示（MP4）](https://github.com/Rosynb666/Baton/blob/main/docs/assets/Baton-worktree-demo.mp4) · [查看 GIF](https://github.com/Rosynb666/Baton/blob/v0.4.2/docs/assets/worktree-demo.gif)
 
 约 30 秒实录。订单金额恰好达到免运费门槛时，测试失败。示例在独立 worktree 中应用固定补丁，跑通回归测试，再提交 Diff 给你审批。
 
@@ -62,7 +65,10 @@ HOST=0.0.0.0 PORT=3840 BATON_NO_BROWSER=1 ./start.sh
 
 ## 试跑产品策划示例
 
-![产品策划工作流的模拟运行结果](https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/workflow.jpg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/product-strategy-dark.webp">
+  <img src="https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/product-strategy-light.webp" alt="Baton 内置产品策划示例使用模拟模型完成运行，五个节点全部通过，画布显示审稿打回的连线。">
+</picture>
 
 无需填写任何 API 密钥，1 分钟即可在本地完整体验多模型接力与断点续跑：
 

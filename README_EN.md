@@ -8,9 +8,12 @@ Baton is a local workflow canvas that connects CLI agents, test commands, and hu
 
 [Download v0.4.3](#download--quick-start) · [Try without an API key](#try-the-git-worktree-demo) · [Build from source](#build-from-source)
 
-[![Baton pauses at a review node and shows the one-line fix in the Git worktree](https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/Baton-worktree-preview.png)](https://github.com/Rosynb666/Baton/blob/main/docs/assets/Baton-worktree-demo.mp4)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/worktree-review-dark.webp">
+  <img src="https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/worktree-review-light.webp" alt="Baton v0.4.3 shows the four-step free-shipping fix after regression tests pass. The inspector displays the shipping.py diff for human review.">
+</picture>
 
-[Watch the 30-second demo (MP4)](https://github.com/Rosynb666/Baton/blob/main/docs/assets/Baton-worktree-demo.mp4) · [View GIF](https://github.com/Rosynb666/Baton/blob/v0.4.2/docs/assets/worktree-demo.gif)
+[Watch the 30-second v0.4.2 demo (MP4)](https://github.com/Rosynb666/Baton/blob/main/docs/assets/Baton-worktree-demo.mp4) · [View GIF](https://github.com/Rosynb666/Baton/blob/v0.4.2/docs/assets/worktree-demo.gif)
 
 This 30-second recording follows a free-shipping threshold bug from a failing assertion to an approved diff. The workflow applies a fixed patch and runs the regression tests locally.
 
@@ -62,7 +65,10 @@ The [step-by-step guide](examples/worktree-review/README_EN.md) also shows how t
 
 ## Try the Product Strategy Demo
 
-![Mock run of the Product Strategy workflow](https://raw.githubusercontent.com/Rosynb666/Baton/v0.4.2/docs/assets/workflow.jpg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/product-strategy-dark.webp">
+  <img src="https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/product-strategy-light.webp" alt="Baton’s built-in Product Strategy demo completes with mock models. All five nodes have passed, and the canvas shows the reviewer’s feedback edge.">
+</picture>
 
 Experience multi-model orchestration and cache-aware resume in under a minute — **no API keys required**:
 
