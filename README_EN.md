@@ -6,7 +6,7 @@
 
 Baton is a local workflow canvas that connects CLI agents, test commands, and human approval. Route by test results, or send edits back to a specific step with feedback.
 
-[Download v0.4.2](#download--quick-start) · [Try without an API key](#try-the-git-worktree-demo) · [Build from source](#build-from-source)
+[Download v0.4.3](#download--quick-start) · [Try without an API key](#try-the-git-worktree-demo) · [Build from source](#build-from-source)
 
 [![Baton pauses at a review node and shows the one-line fix in the Git worktree](https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/Baton-worktree-preview.png)](https://github.com/Rosynb666/Baton/blob/main/docs/assets/Baton-worktree-demo.mp4)
 
@@ -16,16 +16,16 @@ This 30-second recording follows a free-shipping threshold bug from a failing as
 
 ## Download & Quick Start
 
-The portable builds match the version shown in the demo. Extract the archive to a writable folder and run the launcher for your platform.
+Choose the portable build for your operating system and CPU. Extract the archive to a writable folder and run the launcher for your platform.
 
-| Platform | v0.4.2 portable build | Launch |
+| Platform | v0.4.3 portable build | Launch |
 | :--- | :--- | :--- |
-| Windows 10 / 11 · x64 | [ZIP](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-windows-x86_64.zip) | Double-click `start.bat` or run `.\start.ps1` in PowerShell |
-| macOS · Apple Silicon | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-macos-arm64.tar.gz) | Open the extracted directory in a terminal and run `./start.sh` |
-| Linux · x64 | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-linux-x86_64.tar.gz) | Open the extracted directory in a terminal and run `./start.sh` |
-| Linux · ARM64 | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-linux-arm64.tar.gz) | Open the extracted directory in a terminal and run `./start.sh` |
+| Windows 10 / 11 · x64 | [ZIP](https://github.com/Rosynb666/Baton/releases/download/v0.4.3/baton-v0.4.3-windows-x86_64.zip) | Double-click `start.bat` or run `.\start.ps1` in PowerShell |
+| macOS · Apple Silicon | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.3/baton-v0.4.3-macos-arm64.tar.gz) | Open the extracted directory in a terminal and run `./start.sh` |
+| Linux · x64 | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.3/baton-v0.4.3-linux-x86_64.tar.gz) | Open the extracted directory in a terminal and run `./start.sh` |
+| Linux · ARM64 | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.3/baton-v0.4.3-linux-arm64.tar.gz) | Open the extracted directory in a terminal and run `./start.sh` |
 
-[GitHub Release](https://github.com/Rosynb666/Baton/releases/tag/v0.4.2) · [SHA-256 checksums](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/SHA256SUMS.txt) · [Changelog](CHANGELOG.md)
+[GitHub Release](https://github.com/Rosynb666/Baton/releases/tag/v0.4.3) · [SHA-256 checksums](https://github.com/Rosynb666/Baton/releases/download/v0.4.3/SHA256SUMS.txt) · [Changelog](CHANGELOG.md)
 
 The default address is [http://127.0.0.1:3840](http://127.0.0.1:3840/). In a headless or SSH session, the launcher prints the URL. Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop the server.
 

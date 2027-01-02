@@ -2,7 +2,7 @@
   "name": "baton-web",
   "private": true,
   "license": "MIT",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,6 +11,7 @@
     "test": "node tests/editor.cjs && node tests/inspector.cjs && node tests/finders.cjs"
   },
   "dependencies": {
+    "@number-flow/react": "^0.6.2",
     "@xyflow/react": "^12.4.2",
     "lucide-react": "^0.469.0",
     "react": "^19.0.0",

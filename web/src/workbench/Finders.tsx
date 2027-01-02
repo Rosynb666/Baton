@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useMemo } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import {
   ArrowUpRight,
   ChevronRight,
@@ -30,6 +30,44 @@ export interface NodeItem {
 }
 export const DRAG_NODE = 'application/x-baton-node';
 
+function SearchField({
+  value,
+  onValueChange,
+  ...inputProps
+}: Omit<ComponentProps<'input'>, 'value' | 'onChange'> & {
+  value: string;
+  onValueChange: (value: string) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className="finder-field">
+      <Search aria-hidden="true" />
+      <input
+        ref={input}
+        autoComplete="off"
+        spellCheck={false}
+        value={value}
+        onChange={(event) => onValueChange(event.target.value)}
+        {...inputProps}
+      />
+      {value && (
+        <button
+          className="finder-clear"
+          type="button"
+          aria-label="清空搜索"
+          title="清空搜索"
+          onClick={() => {
+            input.current?.focus();
+            onValueChange('');
+          }}
+        >
+          <X aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
+
 function getStars(): NodeKind[] {
   try {
     const value = JSON.parse(localStorage.getItem('baton:stars') || '[]');
@@ -57,11 +95,21 @@ export function Library({
 }) {
   const [query, setQuery] = useState('');
   const [stars, setStars] = useState(getStars);
+  const titleId = useId();
+  const list = useRef<HTMLDivElement>(null);
+  const focusedFavorite = useRef<NodeKind | null>(null);
+  const term = query.trim().toLowerCase();
   const matches = items.filter(
     (i) =>
       (!at.edgeId || !['input', 'router'].includes(i.kind)) &&
-      [i.title, i.kind, i.tag].join(' ').toLowerCase().includes(query.trim().toLowerCase())
+      [i.title, i.kind, i.tag].join(' ').toLowerCase().includes(term)
   );
+  useLayoutEffect(() => {
+    if (focusedFavorite.current) {
+      list.current?.querySelector<HTMLButtonElement>(`[data-star-kind="${focusedFavorite.current}"]`)?.focus();
+      focusedFavorite.current = null;
+    }
+  }, [stars]);
   function toggle(kind: NodeKind) {
     const next = stars.includes(kind) ? stars.filter((k) => k !== kind) : [...stars, kind];
     setStars(next);
@@ -79,30 +127,27 @@ export function Library({
     }))
     .filter((section) => section.items.length);
   return (
-    <aside className="node-library" aria-label="节点库">
+    <aside className="node-library" aria-labelledby={titleId}>
       <div className="lookup-title">
-        <h2>{at.edgeId ? '在线上插入节点' : '节点库'}</h2>
+        <h2 id={titleId}>{at.edgeId ? '在线上插入节点' : '节点库'}</h2>
         <button className="tool" title="关闭" aria-label="关闭节点库" onClick={onClose}>
           <X />
         </button>
       </div>
-      <label className="finder-field">
-        <Search />
-        <input
-          autoFocus
-          aria-label="搜索节点库"
-          placeholder="搜索节点"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter' || e.repeat || e.defaultPrevented || isComposingKey(e.nativeEvent)) return;
-            if (!shown[0]) return;
-            e.preventDefault();
-            onAdd(shown[0].items[0]);
-          }}
-        />
-      </label>
-      <div className="library-items">
+      <SearchField
+        autoFocus
+        aria-label="搜索节点库"
+        placeholder="搜索节点"
+        value={query}
+        onValueChange={setQuery}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || e.repeat || e.defaultPrevented || isComposingKey(e.nativeEvent)) return;
+          if (!shown[0]) return;
+          e.preventDefault();
+          onAdd(shown[0].items[0]);
+        }}
+      />
+      <div className="library-items" ref={list}>
         {shown.map((s) => (
           <section key={s.label}>
             <h3>{s.label}</h3>
@@ -116,22 +161,29 @@ export function Library({
                   }}
                   onClick={() => onAdd(item)}
                 >
-                  <item.Icon />
-                  {item.title}
+                  <item.Icon aria-hidden="true" />
+                  <span title={item.title}>{item.title}</span>
                 </button>
                 <button
-                  onClick={() => toggle(item.kind)}
+                  type="button"
+                  data-star-kind={item.kind}
+                  onClick={(event) => {
+                    if (event.currentTarget === document.activeElement) focusedFavorite.current = item.kind;
+                    toggle(item.kind);
+                  }}
                   title={stars.includes(item.kind) ? '取消常用' : '设为常用'}
-                  aria-label={item.title + '设为常用'}
+                  aria-label={`${item.title}（常用）`}
                   aria-pressed={stars.includes(item.kind)}
                 >
-                  <Star />
+                  <Star aria-hidden="true" />
                 </button>
               </div>
             ))}
           </section>
         ))}
-        {!matches.length && <p>没有匹配的节点</p>}
+        <p className="finder-empty" role="status">
+          {matches.length ? '' : '没有匹配的节点'}
+        </p>
       </div>
       <p>
         {at.edgeId
@@ -155,10 +207,11 @@ export function Finder({
 }) {
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
-  const current = useRef<HTMLButtonElement>(null);
+  const listId = useId();
+  const current = useRef<HTMLDivElement>(null);
+  const term = query.trim().toLowerCase();
   const rows = commands.filter(
-    (cmd) =>
-      !cmd.disabled && [cmd.title, cmd.keywords].join(' ').toLowerCase().includes(query.trim().toLowerCase())
+    (cmd) => !cmd.disabled && [cmd.title, cmd.keywords].join(' ').toLowerCase().includes(term)
   );
   const active = Math.min(index, rows.length - 1);
   useEffect(() => {
@@ -171,44 +224,64 @@ export function Finder({
   return (
     <BatonModal variant="finder" title={nodeOnly ? '定位节点' : '搜索与命令'} onClose={onClose}>
       <div className="finder-body">
-        <label className="finder-field">
-          <Search />
-          <input
-            data-initial-focus
-            aria-label="输入关键词"
-            placeholder={nodeOnly ? '节点、模型或 ID' : '搜索操作、工作流或节点'}
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setIndex(0);
-            }}
-            onKeyDown={(e) => {
-              if (e.defaultPrevented || isComposingKey(e.nativeEvent) || !rows.length) return;
-              if (e.key === 'Enter' && !e.repeat) {
-                e.preventDefault();
-                trigger(rows[active]);
-              } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                e.preventDefault();
-                setIndex((active + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length);
-              }
-            }}
-          />
-        </label>
+        <SearchField
+          data-initial-focus
+          role="combobox"
+          aria-label="输入关键词"
+          aria-autocomplete="list"
+          aria-expanded={rows.length > 0}
+          aria-controls={listId}
+          aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
+          placeholder={nodeOnly ? '节点、模型或 ID' : '搜索操作、工作流或节点'}
+          value={query}
+          onValueChange={(value) => {
+            setQuery(value);
+            setIndex(0);
+          }}
+          onKeyDown={(e) => {
+            if (e.defaultPrevented || isComposingKey(e.nativeEvent) || !rows.length) return;
+            if (e.key === 'Enter' && !e.repeat) {
+              e.preventDefault();
+              trigger(rows[active]);
+            } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              setIndex((active + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length);
+            }
+          }}
+        />
         <div className="finder-results">
-          {rows.map((c, i) => (
-            <button
-              key={i}
-              ref={i === active ? current : null}
-              className={i === active ? 'current' : ''}
-              onClick={() => trigger(c)}
-            >
-              <c.icon />
-              <span>{c.title}</span>
-              {c.hint && <small>{c.hint}</small>}
-              <ChevronRight />
-            </button>
-          ))}
-          {!rows.length && <p>没有匹配结果，请换个关键词。</p>}
+          <div id={listId} role="listbox" aria-label="搜索结果" hidden={!rows.length}>
+            {rows.map((c, i) => (
+              <div
+                key={i}
+                id={`${listId}-${i}`}
+                ref={i === active ? current : null}
+                role="option"
+                aria-selected={i === active}
+                className="finder-option"
+                onMouseDown={(e) => {
+                  if (e.button === 0) e.preventDefault();
+                }}
+                onClick={() => trigger(c)}
+              >
+                <c.icon aria-hidden="true" />
+                <span>{c.title}</span>
+                {c.hint && <small>{c.hint}</small>}
+                <ChevronRight aria-hidden="true" />
+              </div>
+            ))}
+          </div>
+          <p className="finder-empty" role="status">
+            {rows.length ? '' : '没有匹配结果，请换个关键词。'}
+          </p>
+        </div>
+        <div className="finder-guide">
+          <span>
+            <kbd>↑</kbd> <kbd>↓</kbd> 选择
+          </span>
+          <span>
+            <kbd>↵</kbd> {nodeOnly ? '定位' : '执行'}
+          </span>
         </div>
       </div>
     </BatonModal>

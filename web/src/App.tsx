@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   addEdge,
   applyEdgeChanges,
@@ -161,6 +161,12 @@ const BatonMark: React.FC = () => (
   </span>
 );
 
+function visibleMenuItems(root: HTMLElement | null) {
+  return Array.from(root?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []).filter(
+    (button) => button.getClientRects().length > 0
+  );
+}
+
 export default function App() {
   const [{ workflows, activeId, past, future }, dispatch] = useReducer(editorReducer, emptyEditor);
   const activeWorkflow = workflows.find((wf) => wf.id === activeId) ?? null;
@@ -218,6 +224,9 @@ export default function App() {
   const flow = useRef<ReactFlowInstance<Node, Edge> | null>(null);
   const libraryRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const moreFromEnd = useRef(false);
+  const moreId = useId();
   const savedGraphs = useRef(new Map<string, WorkflowGraph>());
   const lookupStatus = runLookup?.workflowId === activeId ? runLookup.status : 'checking';
   const runLocked =
@@ -1518,6 +1527,38 @@ export default function App() {
     document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
   }, [insert, menu, context]);
+  useLayoutEffect(() => {
+    if (!menu) return;
+    const items = visibleMenuItems(moreRef.current);
+    (moreFromEnd.current ? items.at(-1) : items[0])?.focus();
+  }, [menu]);
+  function closeMore() {
+    moreButton.current?.focus({ preventScroll: true });
+    setMenu(false);
+  }
+  function navigateMore(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.defaultPrevented || isComposingKey(event.nativeEvent)) return;
+    if (!menu) {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      moreFromEnd.current = event.key === 'ArrowUp';
+      setMenu(true);
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeMore();
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const items = visibleMenuItems(moreRef.current);
+    if (!items.length) return;
+    const index = items.findIndex((item) => item === document.activeElement);
+    if (event.key === 'Home' || (event.key === 'ArrowDown' && index < 0)) items[0].focus();
+    else if (event.key === 'End' || index < 0) items.at(-1)?.focus();
+    else items[(index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+  }
   const fit = () => void flow.current?.fitView({ padding: 0.12, maxZoom: 1.08, duration: motionTime() });
   function tidy() {
     if (!activeWorkflow) return;
@@ -1776,25 +1817,42 @@ export default function App() {
               <action.icon />
               <span>{action.title}</span>
             </button>
-            <div ref={moreRef} className="more-wrap">
+            <div
+              ref={moreRef}
+              className="more-wrap"
+              onKeyDown={navigateMore}
+              onBlur={(event) => {
+                if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setMenu(false);
+              }}
+            >
               <button
+                ref={moreButton}
+                id={`${moreId}-trigger`}
                 className="tool more"
                 title="更多操作"
                 aria-label="更多操作"
+                aria-haspopup="menu"
                 aria-expanded={menu}
-                onClick={() => setMenu(!menu)}
+                aria-controls={menu ? moreId : undefined}
+                onClick={() => {
+                  moreFromEnd.current = false;
+                  setMenu((open) => !open);
+                }}
               >
                 <MoreHorizontal />
               </button>
               {menu && (
-                <div className="action-menu">
+                <div id={moreId} className="action-menu" role="menu" aria-labelledby={`${moreId}-trigger`}>
                   {more.map((cmd, i) => (
                     <button
                       className={i >= 8 ? 'compact-option' : ''}
                       key={cmd.title}
-                      disabled={cmd.disabled}
+                      role="menuitem"
+                      tabIndex={-1}
+                      aria-disabled={cmd.disabled || undefined}
                       onClick={() => {
-                        setMenu(false);
+                        if (cmd.disabled) return;
+                        closeMore();
                         cmd.run();
                       }}
                     >

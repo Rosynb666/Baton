@@ -207,7 +207,7 @@ def main():
         db = Path(folder) / 'test.db'
         version = invoke(db, '--version').strip()
         print(version)
-        assert version == 'baton 0.4.2'
+        assert version == 'baton 0.4.3'
         assert '--open-browser' in invoke(db, 'serve', '--help'), 'launcher flag unavailable'
         smoke_web(Path(folder))
         invoke(db, 'list')

@@ -6,7 +6,7 @@
 
 Baton 是本地运行的工作流画布。你可以把命令行 Agent、测试命令和人工审批连起来，按测试结果走不同分支，也可以附带意见打回指定步骤。
 
-[下载 v0.4.2](#下载与启动) · [免密钥试跑](#试跑-git-worktree-示例) · [从源码构建](#从源码构建)
+[下载 v0.4.3](#下载与启动) · [免密钥试跑](#试跑-git-worktree-示例) · [从源码构建](#从源码构建)
 
 [![Baton 审阅节点显示 Git worktree 中的一行修复，等待人工审批](https://raw.githubusercontent.com/Rosynb666/Baton/main/docs/assets/Baton-worktree-preview.png)](https://github.com/Rosynb666/Baton/blob/main/docs/assets/Baton-worktree-demo.mp4)
 
@@ -16,16 +16,16 @@ Baton 是本地运行的工作流画布。你可以把命令行 Agent、测试�
 
 ## 下载与启动
 
-各平台便携包与示例对应同一版本。解压到可写目录，运行对应的启动脚本。
+选择适合你系统和架构的便携包。解压到可写目录，运行对应的启动脚本。
 
-| 平台 | v0.4.2 便携包 | 启动 |
+| 平台 | v0.4.3 便携包 | 启动 |
 | :--- | :--- | :--- |
-| Windows 10 / 11 · x64 | [ZIP](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-windows-x86_64.zip) | 双击 `start.bat`，或在 PowerShell 运行 `.\start.ps1` |
-| macOS · Apple Silicon | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-macos-arm64.tar.gz) | 进入解压目录，运行 `./start.sh` |
-| Linux · x64 | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-linux-x86_64.tar.gz) | 进入解压目录，运行 `./start.sh` |
-| Linux · ARM64 | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/baton-v0.4.2-linux-arm64.tar.gz) | 进入解压目录，运行 `./start.sh` |
+| Windows 10 / 11 · x64 | [ZIP](https://github.com/Rosynb666/Baton/releases/download/v0.4.3/baton-v0.4.3-windows-x86_64.zip) | 双击 `start.bat`，或在 PowerShell 运行 `.\start.ps1` |
+| macOS · Apple Silicon | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.3/baton-v0.4.3-macos-arm64.tar.gz) | 进入解压目录，运行 `./start.sh` |
+| Linux · x64 | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.3/baton-v0.4.3-linux-x86_64.tar.gz) | 进入解压目录，运行 `./start.sh` |
+| Linux · ARM64 | [tar.gz](https://github.com/Rosynb666/Baton/releases/download/v0.4.3/baton-v0.4.3-linux-arm64.tar.gz) | 进入解压目录，运行 `./start.sh` |
 
-[GitHub Release](https://github.com/Rosynb666/Baton/releases/tag/v0.4.2) · [SHA-256 校验值](https://github.com/Rosynb666/Baton/releases/download/v0.4.2/SHA256SUMS.txt) · [更新日志](CHANGELOG.md)
+[GitHub Release](https://github.com/Rosynb666/Baton/releases/tag/v0.4.3) · [SHA-256 校验值](https://github.com/Rosynb666/Baton/releases/download/v0.4.3/SHA256SUMS.txt) · [更新日志](CHANGELOG.md)
 
 默认访问地址为 [http://127.0.0.1:3840](http://127.0.0.1:3840/)。无头或 SSH 环境下可在终端查看地址。按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 停止服务。
 

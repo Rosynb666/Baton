@@ -69,15 +69,27 @@ test('搜索筛选与方向键在 scrollIntoView 返回 Promise 时仍可用', a
     onClose: () => called.push('关闭'),
   });
   const query = view.querySelector('input');
+  const currentOption = () => {
+    const option = view.querySelector('[role="option"][aria-selected="true"]');
+    assert.equal(query.getAttribute('aria-activedescendant'), option.id);
+    return option.querySelector('span').textContent;
+  };
   assert.equal(scrolled, 1);
+  assert.equal(currentOption(), '保存');
   await change(query, '没有匹配');
-  assert.match(view.textContent, /没有匹配结果/);
+  assert.match(view.querySelector('[role="status"]').textContent, /没有匹配结果/);
+  assert.equal(query.getAttribute('aria-expanded'), 'false');
+  assert.equal(query.hasAttribute('aria-activedescendant'), false);
   await press(query, 'Enter');
   assert.deepEqual(called, []);
+  const clear = view.querySelector('[aria-label="清空搜索"]');
+  await act(async () => clear.dispatchEvent(new window.Event('click', { bubbles: true })));
+  assert.equal(query.value, '');
+  assert.equal(currentOption(), '保存');
   await change(query, '工作流');
-  assert.equal(view.querySelector('.current span').textContent, '运行工作流');
+  assert.equal(currentOption(), '运行工作流');
   await press(query, 'ArrowDown');
-  assert.equal(view.querySelector('.current span').textContent, '新建工作流');
+  assert.equal(currentOption(), '新建工作流');
   await press(query, 'Enter');
   assert.deepEqual(called, ['关闭', '新建工作流']);
 });

@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState, type ComponentType } from 'react';
 import {
   Activity,
-  ChevronDown,
   ChevronUp,
   ChartNoAxesColumn,
   FileText,
@@ -12,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { WorkflowGraph, WorkflowRun, NodeRunState } from '../types';
+import { isComposingKey } from '../utils/keyboard';
 
 export interface TimelineEntry {
   id: string;
@@ -53,6 +53,59 @@ const views = [
 ] as const;
 type View = (typeof views)[number][0];
 
+const integerFormat = { numberingSystem: 'latn' };
+const usdFormat = {
+  ...integerFormat,
+  minimumFractionDigits: 4,
+  maximumFractionDigits: 4,
+  useGrouping: false,
+};
+const tokenFormatter = new Intl.NumberFormat(undefined, integerFormat);
+const usdFormatter = new Intl.NumberFormat(undefined, usdFormat);
+const metricEasing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const metricSlide = { duration: 240, easing: metricEasing };
+const metricFade = { duration: 140, easing: metricEasing };
+
+type MetricProps = { value: number; usd?: boolean };
+
+function formatMetric({ value, usd }: MetricProps) {
+  return usd ? `$${usdFormatter.format(value)}` : tokenFormatter.format(value);
+}
+
+// The idle workbench can render without loading the animation code.
+const AnimatedMetric = lazy<ComponentType<MetricProps>>(async () => {
+  try {
+    const { default: NumberFlow } = await import('@number-flow/react');
+    return {
+      default: ({ value, usd }: MetricProps) => (
+        <NumberFlow
+          value={value}
+          format={usd ? usdFormat : integerFormat}
+          prefix={usd ? '$' : undefined}
+          transformTiming={metricSlide}
+          spinTiming={metricSlide}
+          opacityTiming={metricFade}
+          respectMotionPreference
+        />
+      ),
+    };
+  } catch {
+    return { default: formatMetric };
+  }
+});
+
+function ConsoleMetric(props: MetricProps) {
+  const fallback = formatMetric(props);
+  if (typeof customElements === 'undefined' || typeof HTMLElement.prototype.attachShadow !== 'function') {
+    return fallback;
+  }
+  return (
+    <Suspense fallback={fallback}>
+      <AnimatedMetric {...props} />
+    </Suspense>
+  );
+}
+
 export function RunConsole({
   workflow,
   run,
@@ -67,6 +120,12 @@ export function RunConsole({
   const [tab, setTab] = useState<View>('log');
   const [now, setNow] = useState(Date.now);
   const [filter, setFilter] = useState('');
+  const trayId = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  function collapse() {
+    toggle.current?.focus({ preventScroll: true });
+    onToggle();
+  }
   useEffect(() => {
     if (run?.status !== 'running') return;
     setNow(Date.now());
@@ -92,10 +151,10 @@ export function RunConsole({
   return (
     <section className={'run-console' + (open ? ' is-open' : '')} aria-label="运行控制台">
       <div className="console-summary">
-        <button className="console-toggle" aria-expanded={open} onClick={onToggle}>
+        <button ref={toggle} className="console-toggle" aria-expanded={open} aria-controls={trayId} onClick={onToggle}>
           <Terminal />
           <span>控制台</span>
-          {open ? <ChevronDown /> : <ChevronUp />}
+          <ChevronUp className="console-chevron" />
         </button>
         <span className="rule" />
         <span className="summary-status" aria-live="polite">
@@ -104,8 +163,15 @@ export function RunConsole({
         </span>
         {run && (
           <span className="console-progress">
-            <progress value={finished} max={Math.max(1, total)} />
-            {finished} / {total}
+            <progress
+              value={finished}
+              max={Math.max(1, total)}
+              aria-label="节点完成进度"
+              aria-valuetext={`已完成 ${finished} / ${total} 个节点`}
+            />
+            <span className="console-progress-value" aria-hidden="true">
+              <ConsoleMetric key={run.id} value={finished} /> / {total}
+            </span>
           </span>
         )}
         {detail && (
@@ -124,9 +190,21 @@ export function RunConsole({
               <Activity />
               {elapsed(run.started_at, run.updated_at, run.status === 'running', now)}
             </span>
-            <button onClick={onAnalytics} className="console-cost" aria-label="本次运行费用">
+            <button
+              onClick={onAnalytics}
+              className="console-cost"
+              aria-label={`本次运行费用，${formatMetric({ value: run.total_tokens })} 个 Token，${formatMetric({
+                value: run.total_cost_usd,
+                usd: true,
+              })}。查看费用分析`}
+            >
               <ChartNoAxesColumn />
-              <span>{run.total_tokens.toLocaleString()} tokens</span> ${run.total_cost_usd.toFixed(4)}
+              <span className="console-token-value" aria-hidden="true">
+                <ConsoleMetric key={run.id} value={run.total_tokens} /> tokens
+              </span>
+              <span className="console-cost-value" aria-hidden="true">
+                <ConsoleMetric key={run.id} value={run.total_cost_usd} usd />
+              </span>
             </button>
           </>
         ) : (
@@ -136,89 +214,105 @@ export function RunConsole({
           </span>
         )}
       </div>
-      {open && (
-        <div className="console-tray">
-          <div className="tray-tabs">
-            {views.map(([key, title, Icon]) => (
-              <button key={key} aria-pressed={key === tab} onClick={() => setTab(key)}>
-                <Icon />
-                {title}
-                {key === 'errors' && errors.length > 0 ? ' ' + errors.length : ''}
-              </button>
-            ))}
-            <button onClick={onAnalytics} disabled={!workflow}>
-              <ChartNoAxesColumn />
-              费用分析
-            </button>
-            <div className="console-spacer" />
-            {tab === 'log' && (
-              <label className="log-filter">
-                <ListFilter />
-                <input
-                  aria-label="筛选日志"
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                  placeholder="筛选日志"
-                />
-              </label>
-            )}
-            <button className="tray-close" onClick={onToggle} aria-label="收起控制台">
-              <X />
-            </button>
-          </div>
-          <div className="tray-list">
-            {tab === 'log' &&
-              (logs.length ? (
-                logs.map((e) => (
-                  <div className={'tray-item ' + (e.level === 'err' ? 'log-error' : '')} key={e.id}>
-                    <time>{e.time}</time>
-                    <i className={'status-dot dot-' + e.level} />
-                    <span>{e.text}</span>
-                    {e.nodeId && <button onClick={() => onLocate(e.nodeId!)}>定位</button>}
-                  </div>
-                ))
-              ) : (
-                <p>{filter ? '没有匹配的日志' : '运行后会在这里记录每一步的状态。'}</p>
-              ))}
-            {tab === 'errors' &&
-              (errors.length ? (
-                errors.map((s) => (
-                  <div className="tray-item" key={s.node_id}>
-                    <button onClick={() => onLocate(s.node_id)}>{label(s.node_id)}</button>
-                    <span className="log-error">{s.error || '执行失败'}</span>
-                  </div>
-                ))
-              ) : (
-                <p>当前没有报错。</p>
-              ))}
-            {tab === 'results' &&
-              (output.length ? (
-                output.map((s) => (
-                  <div className="tray-item" key={s.node_id}>
-                    <button onClick={() => onRead(s.node_id)}>{label(s.node_id)}</button>
-                    <span className="one-line">{s.output?.content || s.streaming_text}</span>
-                  </div>
-                ))
-              ) : (
-                <p>节点有输出后，可在这里打开阅读器。</p>
-              ))}
-            {tab === 'time' &&
-              (timing.length ? (
-                timing
-                  .sort((a, b) => b.ms - a.ms)
-                  .map((n) => (
-                    <div key={n.id} className="tray-item tray-time">
-                      <button onClick={() => onLocate(n.id)}>{n.name}</button>
-                      <progress value={n.ms} max={maxMs} />
-                      <time>{n.ms.toLocaleString()} ms</time>
+      <div
+        id={trayId}
+        className="console-tray"
+        hidden={!open}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.defaultPrevented || isComposingKey(event.nativeEvent)) return;
+          event.preventDefault();
+          collapse();
+        }}
+      >
+        {open && (
+          <>
+            <div className="tray-controls">
+              <div className="tray-tabs" role="group" aria-label="控制台视图">
+                {views.map(([key, title, Icon]) => (
+                  <button key={key} aria-pressed={key === tab} onClick={() => setTab(key)}>
+                    <Icon />
+                    {title}
+                    {key === 'errors' && errors.length > 0 && (
+                      <span className="tray-error-count">{errors.length}</span>
+                    )}
+                  </button>
+                ))}
+                <button onClick={onAnalytics} disabled={!workflow}>
+                  <ChartNoAxesColumn />
+                  费用分析
+                </button>
+              </div>
+              <div className="tray-actions">
+                {tab === 'log' && (
+                  <label className="log-filter">
+                    <ListFilter />
+                    <input
+                      aria-label="筛选日志"
+                      value={filter}
+                      onChange={(e) => setFilter(e.target.value)}
+                      placeholder="筛选日志"
+                    />
+                  </label>
+                )}
+                <button className="tool tray-close" onClick={collapse} aria-label="收起控制台">
+                  <X />
+                </button>
+              </div>
+            </div>
+            <div className="tray-list">
+              {tab === 'log' &&
+                (logs.length ? (
+                  logs.map((e) => (
+                    <div className={'tray-item ' + (e.level === 'err' ? 'log-error' : '')} key={e.id}>
+                      <time>{e.time}</time>
+                      <i className={'status-dot dot-' + e.level} />
+                      <span>{e.text}</span>
+                      {e.nodeId && <button onClick={() => onLocate(e.nodeId!)}>定位</button>}
                     </div>
                   ))
-              ) : (
-                <p>运行后显示各节点报告的耗时，跳过缓存命中项。</p>
-              ))}
-          </div>
-        </div>
-      )}
+                ) : (
+                  <p>{filter ? '没有匹配的日志' : '运行后会在这里记录每一步的状态。'}</p>
+                ))}
+              {tab === 'errors' &&
+                (errors.length ? (
+                  errors.map((s) => (
+                    <div className="tray-item" key={s.node_id}>
+                      <button onClick={() => onLocate(s.node_id)}>{label(s.node_id)}</button>
+                      <span className="log-error">{s.error || '执行失败'}</span>
+                    </div>
+                  ))
+                ) : (
+                  <p>当前没有报错。</p>
+                ))}
+              {tab === 'results' &&
+                (output.length ? (
+                  output.map((s) => (
+                    <div className="tray-item" key={s.node_id}>
+                      <button onClick={() => onRead(s.node_id)}>{label(s.node_id)}</button>
+                      <span className="one-line">{s.output?.content || s.streaming_text}</span>
+                    </div>
+                  ))
+                ) : (
+                  <p>节点有输出后，可在这里打开阅读器。</p>
+                ))}
+              {tab === 'time' &&
+                (timing.length ? (
+                  timing
+                    .sort((a, b) => b.ms - a.ms)
+                    .map((n) => (
+                      <div key={n.id} className="tray-item tray-time">
+                        <button onClick={() => onLocate(n.id)}>{n.name}</button>
+                        <progress value={n.ms} max={maxMs} />
+                        <time>{n.ms.toLocaleString()} ms</time>
+                      </div>
+                    ))
+                ) : (
+                  <p>运行后显示各节点报告的耗时，跳过缓存命中项。</p>
+                ))}
+            </div>
+          </>
+        )}
+      </div>
     </section>
   );
 }
