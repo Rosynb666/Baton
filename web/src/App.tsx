@@ -151,12 +151,12 @@ const PALETTE: NodeItem[] = [
   { kind: 'subflow', title: '子工作流', tag: 'subflow', Icon: Layers },
 ];
 
-/** Flat geometric Baton mark — angled conductor's relay baton on matte graphite. */
+/** The Baton mark keeps its own contrast in either system appearance. */
 const BatonMark: React.FC = () => (
   <span className="brand-mark" aria-hidden="true">
-    <svg width="20" height="20" viewBox="0 0 14 14" fill="none">
-      <line x1="2.5" y1="11.5" x2="10.2" y2="3.8" stroke="#ededed" strokeWidth="1.75" strokeLinecap="round" />
-      <circle cx="11.2" cy="2.8" r="1.4" fill="#efb360" />
+    <svg width="22" height="22" viewBox="0 0 14 14" fill="none">
+      <line x1="2.4" y1="11.6" x2="10.2" y2="3.8" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+      <circle cx="11.2" cy="2.8" r="1.4" fill="#ffc38b" />
     </svg>
   </span>
 );
@@ -222,6 +222,7 @@ export default function App() {
   const [context, setContext] = useState<{ id: string; x: number; y: number } | null>(null);
   const canvas = useRef<HTMLElement>(null);
   const flow = useRef<ReactFlowInstance<Node, Edge> | null>(null);
+  const beforeTrayResize = useRef<{ graph: ReactFlowInstance<Node, Edge>; height: number } | null>(null);
   const libraryRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
@@ -239,6 +240,24 @@ export default function App() {
   const checkingRun = useRef<{ workflowId: string; epoch: number } | null>(null);
   const deferReviewFor = useRef<string | null>(null);
   const saveQueue = useRef(Promise.resolve());
+
+  const toggleTray = useCallback(() => {
+    if (canvas.current && flow.current) {
+      beforeTrayResize.current = { graph: flow.current, height: canvas.current.clientHeight };
+    }
+    setTray((open) => !open);
+  }, []);
+
+  useLayoutEffect(() => {
+    const previous = beforeTrayResize.current;
+    beforeTrayResize.current = null;
+    if (!previous || previous.graph !== flow.current || !canvas.current) return;
+    // Keep the same point at the center of the space left for the canvas.
+    const offset = (canvas.current.clientHeight - previous.height) / 2;
+    if (!offset) return;
+    const viewport = previous.graph.getViewport();
+    void previous.graph.setViewport({ ...viewport, y: viewport.y + offset }, { duration: motionTime() });
+  }, [tray]);
 
   const detachRun = useCallback(() => {
     stopMonitor.current?.();
@@ -909,7 +928,7 @@ export default function App() {
           return;
         }
         if (tray) {
-          setTray(false);
+          toggleTray();
           return;
         }
         setShowProviders(false);
@@ -1011,6 +1030,7 @@ export default function App() {
     panel,
     menu,
     tray,
+    toggleTray,
     insert,
     context,
     zen,
@@ -1737,7 +1757,7 @@ export default function App() {
             <BatonMark />
             <span>Baton</span>
           </button>
-          <span className="crumb">/</span>
+          <span className="header-divider" aria-hidden="true" />
           <div className="graph-pick" title={name}>
             <span>{name.replace(/\s+[（(][^()（）]*[+＋][^()（）]*[)）]$/, '')}</span>
             <ChevronDown />
@@ -1786,9 +1806,9 @@ export default function App() {
               aria-label="搜索与命令"
             >
               <Search />
+              <span>搜索与命令</span>
               <kbd>⌘ K</kbd>
             </button>
-            <span className="rule" />
             <button
               className="tool generate"
               aria-label="生成工作流"
@@ -1991,33 +2011,36 @@ export default function App() {
             maxZoom={2}
             fitView
             fitViewOptions={{ padding: 0.12, maxZoom: 1.08, minZoom: 0.44 }}
-            colorMode="dark"
+            colorMode="system"
           >
-            <Background color="#37393e" gap={28} size={1.25} />
+            <Background color="var(--canvas-grid)" gap={24} size={1.1} />
             {map && (
               <MiniMap
                 className="studio-map"
                 nodeColor={(n) => {
                   const st = nodeStates[n.id]?.status;
                   return n.selected || st === 'running' || st === 'waiting_human'
-                    ? '#efb360'
+                    ? 'var(--accent)'
                     : st === 'failed'
-                      ? '#eb8484'
+                      ? 'var(--sem-negative)'
                       : st === 'passed' || st === 'cached'
-                        ? '#64bd9a'
-                        : '#62666e';
+                        ? 'var(--sem-positive)'
+                        : 'var(--canvas-edge)';
                 }}
                 nodeStrokeWidth={0}
-                maskColor="rgba(12,13,15,.64)"
+                maskColor="var(--map-mask)"
                 zoomable
                 pannable
                 ariaLabel="工作流缩略图"
-                nodeBorderRadius={12}
+                nodeBorderRadius={16}
               />
             )}
           </ReactFlow>
           {!activeWorkflow || !activeWorkflow.nodes.length ? (
-            <div className="empty-board">
+            <div className="empty-board" role={loading ? 'status' : undefined}>
+              <div className="empty-emblem" aria-hidden="true">
+                {loading ? <RefreshCw /> : <Workflow />}
+              </div>
               <h2>
                 {loading
                   ? '正在加载工作流'
@@ -2036,7 +2059,7 @@ export default function App() {
                 </>
               ) : (
                 !loading && (
-                  <>
+                  <div className="empty-actions">
                     <button className="btn" onClick={activeWorkflow ? () => setInsert({}) : newProject}>
                       <Plus />
                       {activeWorkflow ? '添加节点' : '新建工作流'}
@@ -2044,7 +2067,7 @@ export default function App() {
                     <button className="btn btn-primary" onClick={() => setShowGenerator(true)}>
                       生成工作流
                     </button>
-                  </>
+                  </div>
                 )
               )}
             </div>
@@ -2233,8 +2256,10 @@ export default function App() {
             }}
             onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
             onPointerMove={(e) => {
-              if (e.currentTarget.hasPointerCapture(e.pointerId))
-                setPanelSize(Math.max(320, Math.min(520, window.innerWidth - e.clientX)));
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                const right = e.currentTarget.parentElement?.getBoundingClientRect().right ?? window.innerWidth;
+                setPanelSize(Math.max(320, Math.min(520, right - e.clientX)));
+              }
             }}
           />
 
@@ -2286,7 +2311,7 @@ export default function App() {
           states={nodeStates}
           entries={timeline}
           open={tray}
-          onToggle={() => setTray((t) => !t)}
+          onToggle={toggleTray}
           onAnalytics={() => setShowAnalytics(true)}
           onLocate={(id) => locate(id, 'output')}
           onRead={(id) => setViewerNodeId(id)}

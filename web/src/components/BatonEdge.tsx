@@ -52,13 +52,15 @@ export function BatonEdge(props: EdgeProps) {
   const text = typeof label === 'string' ? label : '';
   const width = Array.from(text).reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? 11 : 7), 0);
   const showLabel = text && (returning || Math.abs(tx - sx) >= (width + 16) * unit);
-  const color = selected ? 'var(--accent)' : style?.stroke || (feedback ? '#a496ba' : '#636970');
+  const showDirection = returning || Math.hypot(tx - sx, ty - sy) >= 6 * unit;
+  const color = style?.stroke || (feedback ? 'var(--sem-critic)' : 'var(--canvas-edge)');
   const isLive = live ?? props.animated;
+  const [dash, gap] = feedback ? [5, 4] : [7, 5];
   const linkStyle = {
     ...style,
     stroke: 'currentColor',
-    strokeWidth: (isLive || selected ? 2 : 1.5) * unit,
-    strokeDasharray: feedback ? `${5 * unit} ${4 * unit}` : isLive ? `${7 * unit} ${5 * unit}` : 'none',
+    strokeWidth: (isLive || selected ? 2.25 : 1.5) * unit,
+    strokeDasharray: feedback || isLive ? `${dash * unit} ${gap * unit}` : 'none',
     strokeLinecap: 'round',
   } satisfies CSSProperties;
   const insert = () => {
@@ -66,8 +68,8 @@ export function BatonEdge(props: EdgeProps) {
   };
   return (
     <g
-      className={`baton-link${insertable ? ' is-insertable' : ''}${isLive ? ' is-live' : ''}`}
-      style={{ color }}
+      className={`baton-link${isLive ? ' is-live' : ''}${selected ? ' is-selected' : ''}`}
+      style={{ '--link-ink': color, '--link-travel': -2 * (dash + gap) * unit } as CSSProperties}
       onDoubleClick={
         insertable
           ? (event) => {
@@ -80,17 +82,19 @@ export function BatonEdge(props: EdgeProps) {
       {text && <title>{text}</title>}
       <BaseEdge id={id} path={path} style={linkStyle} interactionWidth={18 * unit} />
       <g transform={`translate(${x} ${y}) scale(${unit})`}>
-        <polyline
-          className="baton-direction"
-          transform={`rotate(${direction})`}
-          points="-2.5,-4 2,0 -2.5,4"
-          stroke="currentColor"
-          strokeWidth={1.8}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          fill="none"
-          pointerEvents="none"
-        />
+        {showDirection && (
+          <polyline
+            className="baton-direction"
+            transform={`rotate(${direction})`}
+            points="-2,-3.5 2,0 -2,3.5"
+            stroke="currentColor"
+            strokeWidth={1.8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+            pointerEvents="none"
+          />
+        )}
         {showLabel && (
           <text className="baton-link-label" y={-10} textAnchor="middle" pointerEvents="none">
             {text}
@@ -116,9 +120,8 @@ export function BatonEdge(props: EdgeProps) {
             onDoubleClick={(e) => e.stopPropagation()}
           >
             <title>插入节点</title>
-            <circle r={10} fill="#292b30" stroke="currentColor" strokeWidth={1.5} />
-            <line x1={-4} x2={4} stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
-            <line y1={-4} y2={4} stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+            <circle r={11} fill="var(--bg-surface)" stroke="currentColor" strokeWidth={1.5} />
+            <path d="M -4 0 H 4 M 0 -4 V 4" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
           </g>
         )}
       </g>

@@ -1,5 +1,6 @@
 /* The parent owns the drawer's width. Keep the title and actions visible while the form scrolls. */
 .baton-inspector.inspector {
+  --inspect-gutter: 16px;
   container: inspector / inline-size;
   display: flex;
   flex-direction: column;
@@ -9,6 +10,7 @@
   min-height: 0;
   overflow: hidden;
   border: 0;
+  border-radius: inherit;
   background: var(--bg-surface);
   color: var(--text-primary);
   font-size: 13px;
@@ -19,20 +21,24 @@
   letter-spacing: 0;
 }
 .baton-inspector h2 {
-  font-size: 15px;
-  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
   white-space: nowrap;
 }
 .baton-inspector h3 {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 650;
 }
 .baton-inspector h4 {
   margin-block: 12px 4px;
   color: var(--text-secondary);
   font-weight: 500;
 }
-.inspect-title,
 .inspect-row,
 .inspect-actions,
 .inspect-footer,
@@ -47,8 +53,14 @@
   gap: 8px;
 }
 .inspect-title {
-  padding: 12px 12px 8px 16px;
-  min-height: 52px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: center;
+  gap: 2px 8px;
+  flex-shrink: 0;
+  min-height: 66px;
+  padding: 12px var(--inspect-gutter);
 }
 .inspect-title code,
 .inspect-fold small {
@@ -61,24 +73,34 @@
   color: var(--text-muted);
 }
 .inspect-title code {
+  grid-area: 2 / 1;
+  margin: 0;
   font-family: var(--font-mono);
 }
 .inspect-title .inspect-icon {
-  margin-left: auto;
+  grid-area: 1 / 2 / span 2;
+  background: var(--bg-raised);
+}
+.inspect-title .inspect-icon:hover {
+  background: var(--bg-hover);
 }
 .inspect-empty {
-  max-width: 24em;
-  padding: 16px;
+  margin: 0 var(--inspect-gutter);
+  max-width: 28em;
+  padding: 14px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  background: var(--bg-canvas);
   color: var(--text-secondary);
 }
 .baton-inspector .inspector-tabs {
-  background: var(--bg-canvas);
+  background: var(--bg-deep);
   border: 1px solid var(--border-hairline);
-  margin: 0 16px;
-  padding: 4px;
-  height: 40px;
-  border-radius: 10px;
-  gap: 4px;
+  margin: 0 var(--inspect-gutter);
+  padding: 3px;
+  height: 38px;
+  border-radius: 11px;
+  gap: 3px;
 }
 .baton-inspector .inspector-tab {
   flex: 1;
@@ -89,9 +111,10 @@
   height: 100%;
   transition:
     background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease);
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 8px;
   color: var(--text-secondary);
   font: 500 13px/1.5 var(--font-sans);
   cursor: pointer;
@@ -101,13 +124,17 @@
   padding-inline: 8px;
 }
 .baton-inspector .inspector-tab.active {
-  background: #28292d;
+  background: var(--bg-surface);
   border-color: var(--border-hairline);
-  box-shadow: none;
+  box-shadow: var(--surface-shadow, none);
   color: var(--text-primary);
+  font-weight: 600;
 }
 .baton-inspector .inspector-tab:hover {
   color: var(--text-primary);
+}
+.baton-inspector .inspector-tab:hover:not(.active) {
+  background: var(--bg-hover);
 }
 .baton-inspector .inspector-body {
   display: block;
@@ -115,7 +142,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 16px;
+  padding: 16px var(--inspect-gutter);
   scrollbar-width: thin;
   overflow-wrap: anywhere;
 }
@@ -129,17 +156,24 @@
 .inspect-fold-content {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--border-hairline);
+}
+.baton-inspector .inspector-section {
+  padding: 14px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  background: var(--bg-canvas);
+}
+.baton-inspector .inspector-section:has(+ .inspect-fold) {
+  margin-bottom: 10px;
 }
 .baton-inspector .field,
 .inspect-editor {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  gap: 4px;
+  gap: 5px;
 }
 .baton-inspector .field-row {
   display: grid;
@@ -159,7 +193,7 @@
   gap: 4px;
   color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 20px;
 }
 .baton-inspector .field label > span {
@@ -176,13 +210,13 @@
   line-break: strict;
   padding: 8px 12px;
   border: 1px solid var(--border-hairline);
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--text-primary);
-  background: var(--bg-canvas);
+  background: var(--bg-field, var(--bg-raised));
   text-overflow: ellipsis;
 }
 .baton-inspector :is(.text-input, .select-input) {
-  height: 36px;
+  height: 38px;
 }
 .baton-inspector .select-input {
   padding-block: 4px;
@@ -193,9 +227,11 @@
 }
 .baton-inspector :is(.text-input, .select-input, .textarea-input):focus {
   border-color: var(--border-focus);
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 .baton-inspector input[type='checkbox'] {
-  accent-color: var(--accent);
+  accent-color: var(--accent-fill, var(--accent));
   width: 16px;
   height: 16px;
 }
@@ -203,15 +239,16 @@
   justify-content: center;
   min-height: 72px;
   text-align: center;
-  background: var(--bg-canvas);
+  background: var(--bg-field, var(--bg-raised));
   border: 1px dashed var(--border-strong);
-  border-radius: 8px;
+  border-radius: 10px;
   cursor: pointer;
   padding: 12px;
 }
 .baton-inspector .field label.dropzone:hover {
   color: var(--text-primary);
   border-color: var(--border-focus);
+  background: var(--accent-soft);
 }
 .inspect-icon {
   background: transparent;
@@ -220,9 +257,9 @@
   place-items: center;
   flex-shrink: 0;
   border: 0;
-  border-radius: 6px;
-  width: 28px;
-  height: 28px;
+  border-radius: 8px;
+  width: 30px;
+  height: 30px;
   cursor: pointer;
   transition:
     color var(--dur-fast) var(--ease),
@@ -235,12 +272,12 @@
 }
 .inspect-remove:hover,
 .inspect-warning {
-  color: #f79698;
+  color: var(--sem-negative);
 }
 .baton-inspector :is(button, summary):focus-visible,
 .inspect-dialog button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: 2px solid var(--stroke-focus, var(--accent));
+  outline-offset: 1px;
 }
 .inspect-row {
   justify-content: space-between;
@@ -275,14 +312,19 @@
   min-height: 0;
   min-width: 0;
   border: 1px solid var(--border-hairline);
-  border-radius: 8px;
-  background: var(--bg-canvas);
+  border-radius: 10px;
+  background: var(--bg-field, var(--bg-raised));
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
 }
 .inspect-write:hover {
   border-color: var(--border-strong);
 }
 .inspect-write:focus-within {
   border-color: var(--border-focus);
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 .inspect-write textarea,
 .inspect-write pre {
@@ -297,7 +339,7 @@
   overflow-wrap: break-word;
   tab-size: 4;
   border: none;
-  border-radius: 8px;
+  border-radius: inherit;
   background: transparent;
   color: var(--text-primary);
   font: 400 13px/20px var(--font-sans);
@@ -314,6 +356,9 @@
   min-height: 80px;
   outline: none;
 }
+.inspect-write textarea::placeholder {
+  color: var(--text-muted);
+}
 .inspect-write pre {
   position: absolute;
   inset: 0;
@@ -329,16 +374,17 @@
 }
 .inspect-options {
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + 6px);
   inset-inline: 0;
   z-index: 5;
   max-height: min(160px, 28dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 4px;
-  border-radius: 8px;
+  border-radius: 10px;
   border: 1px solid var(--border-strong);
-  background: var(--bg-raised);
+  background: var(--bg-surface);
+  box-shadow: var(--surface-shadow, none);
 }
 .inspect-options button {
   display: grid;
@@ -349,14 +395,17 @@
   width: 100%;
   background: none;
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   color: var(--text-secondary);
   font: 400 12px/20px var(--font-sans);
   cursor: pointer;
 }
-.inspect-options button:hover,
-.inspect-options button[aria-selected='true'] {
+.inspect-options button:hover {
   background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.inspect-options button[aria-selected='true'] {
+  background: var(--accent-soft);
   color: var(--text-primary);
 }
 .inspect-options button > * {
@@ -379,17 +428,20 @@
   background: var(--bg-surface);
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
-  padding: 16px;
-  border-radius: 16px;
+  padding: clamp(16px, 3vw, 26px);
+  border-radius: 22px;
+  box-shadow: var(--elevation-shadow, 0 20px 64px rgb(12 16 27 / 0.24));
   overflow-y: auto;
 }
 .inspect-dialog[open] {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
+  animation: baton-dialog-enter var(--dur-med) var(--ease) both;
 }
 .inspect-dialog::backdrop {
-  background: rgb(0 0 0 / 68%);
+  background: var(--modal-backdrop, rgb(22 27 40 / 0.34));
+  animation: baton-scrim-enter var(--dur-med) var(--ease) both;
 }
 .inspect-dialog :is(.inspect-editor, .inspect-write) {
   flex: 1;
@@ -403,7 +455,9 @@
   gap: 12px;
 }
 .inspect-dialog .inspect-editor-head label {
-  font-size: 16px;
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.35;
   color: var(--text-primary);
 }
 .inspect-dialog .inspect-write :is(pre, textarea) {
@@ -420,19 +474,20 @@
 .inspect-dialog footer {
   color: var(--text-secondary);
   justify-content: space-between;
+  flex-wrap: wrap;
 }
 .inspect-fold {
   border-bottom: 1px solid var(--border-hairline);
 }
 .inspect-fold-content {
-  border: none;
-  padding-top: 4px;
+  padding: 4px 2px 14px;
 }
 .inspect-fold > summary {
   min-height: 44px;
+  padding-inline: 2px;
   list-style: none;
   cursor: pointer;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text-secondary);
 }
 .inspect-fold > summary::-webkit-details-marker {
@@ -444,12 +499,14 @@
 }
 .inspect-fold > summary > svg {
   flex-shrink: 0;
+  color: var(--text-muted);
   transition: transform var(--dur-fast) var(--ease);
 }
 .inspect-fold > summary span {
   flex-shrink: 0;
 }
 .inspect-fold[open] > summary > svg {
+  color: var(--accent);
   transform: rotate(90deg);
 }
 .inspect-fold > summary small {
@@ -459,7 +516,11 @@
 .inspect-snapshot summary {
   color: var(--text-secondary);
   cursor: pointer;
-  padding: 4px;
+  padding: 6px 8px;
+  border-radius: 7px;
+}
+.inspect-snapshot summary:hover {
+  background: var(--bg-hover);
 }
 .inspect-snapshot .btn {
   margin-top: 8px;
@@ -476,13 +537,14 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: 400 13px/1.6 var(--font-sans);
-  padding: 12px;
-  border-radius: 8px;
+  padding: 13px;
+  border-radius: 11px;
 }
 .baton-inspector .hitl-card {
-  background: var(--bg-raised);
-  border: 1px solid var(--border-focus);
-  padding: 12px;
+  background: color-mix(in srgb, var(--sem-warning) 8%, var(--bg-surface));
+  border: 1px solid color-mix(in srgb, var(--sem-warning) 35%, transparent);
+  border-radius: 14px;
+  padding: 13px;
 }
 .inspect-usage {
   font-variant-numeric: tabular-nums;
@@ -494,9 +556,10 @@
 .inspect-footer {
   flex-wrap: wrap;
   border-top: 1px solid var(--border-hairline);
-  padding: 12px 16px;
+  padding: 11px var(--inspect-gutter);
   justify-content: space-between;
   gap: 4px;
+  background: var(--bg-deep);
 }
 .inspect-footer label {
   display: inline-flex;
@@ -512,22 +575,35 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .inspect-footer {
-    padding: 8px 12px;
+    padding-block: 8px;
   }
-  .baton-inspector .inspector-body {
-    padding-inline: 12px;
+  :is(.inspect-footer, .inspect-title, .baton-inspector .inspector-body) {
+    --inspect-gutter: 12px;
   }
   .baton-inspector .inspector-tabs {
     margin-inline: 12px;
   }
-  .inspect-title {
-    padding-inline: 12px;
+  .baton-inspector .inspector-section {
+    padding: 11px;
+  }
+}
+@media (pointer: coarse) and (max-width: 800px) {
+  .baton-inspector :is(.text-input, .select-input, .textarea-input),
+  .inspect-write :is(textarea, pre),
+  .inspect-dialog .inspect-write :is(textarea, pre) {
+    font-size: 16px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .inspect-fold > summary > svg,
-  .inspect-icon {
+  .inspect-icon,
+  .inspect-write,
+  .baton-inspector .inspector-tab {
     transition: none;
+  }
+  .inspect-dialog[open],
+  .inspect-dialog::backdrop {
+    animation: none;
   }
 }
 .inspect-current {
@@ -554,7 +630,7 @@
   opacity: 0;
 }
 .baton-inspector .dropzone:focus-within {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--stroke-focus, var(--accent));
   outline-offset: 2px;
 }
 
@@ -564,9 +640,9 @@
   flex-direction: column;
   gap: 8px;
   padding: 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: 11px;
+  background: var(--bg-surface);
 }
 .git-diff-head {
   display: flex;
@@ -591,10 +667,10 @@
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: #f4c46a;
+  color: var(--sem-warning);
   padding: 6px 8px;
   border-radius: 6px;
-  background: rgba(244, 196, 106, 0.1);
+  background: color-mix(in srgb, var(--sem-warning) 10%, transparent);
 }
 .git-diff-files {
   display: flex;
@@ -606,7 +682,7 @@
   font-family: var(--font-mono);
   padding: 2px 6px;
   border-radius: 4px;
-  background: var(--bg-surface);
+  background: var(--bg-raised);
   border: 1px solid var(--border-hairline);
   color: var(--text-secondary);
 }
@@ -616,7 +692,7 @@
   overflow: auto;
   padding: 8px 10px;
   border-radius: 6px;
-  background: #14161a;
+  background: var(--bg-code);
   border: 1px solid var(--border-hairline);
   font: 400 11.5px/1.5 var(--font-mono);
   white-space: pre;
@@ -629,15 +705,15 @@
   min-height: 1.5em;
 }
 .git-diff-pre .diff-line-add {
-  background: rgba(64, 192, 112, 0.16);
-  color: #8ce5a9;
+  background: var(--sem-positive-soft);
+  color: var(--sem-positive);
 }
 .git-diff-pre .diff-line-del {
-  background: rgba(240, 96, 104, 0.16);
-  color: #f8a1a6;
+  background: var(--sem-negative-soft);
+  color: var(--sem-negative);
 }
 .git-diff-pre .diff-line-hunk {
-  color: #7cc4fa;
+  color: var(--accent);
   font-weight: 500;
 }
 .git-diff-pre .diff-line-file {

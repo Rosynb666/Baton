@@ -1,92 +1,129 @@
-/* The graph positions are in world units. --u compensates for canvas zoom
-   where text, ports and actions would otherwise be too small to read. */
+/* The graph uses world units. --u keeps labels and handles legible when zoomed out. */
 .baton-card {
+  --node-ink: var(--text-secondary);
   --state-ink: var(--text-muted);
-  --rim: rgba(240, 242, 246, 0.14);
+  --node-rim: var(--border-strong);
+  --node-bg: var(--bg-surface);
+  --node-inset: 18px;
+  --node-bottom: 10px;
+  --node-radius: clamp(18px, calc(15 * var(--u)), 27px);
   position: relative;
-  overflow: visible;
   display: flex;
   flex-direction: column;
   justify-content: center;
   width: 260px;
   min-height: 152px;
-  padding: 8px 20px;
-  gap: calc(6 * var(--u));
-  background: #1d1e21;
-  border-radius: clamp(12px, calc(10 * var(--u)), 20px);
-  /* A constant-weight outline at the default graph scale. */
-  box-shadow: inset 0 0 0 var(--u) var(--rim);
+  gap: calc(8 * var(--u));
+  padding: 10px var(--node-inset) var(--node-bottom);
+  border-radius: var(--node-radius);
+  background: var(--node-bg);
+  box-shadow: inset 0 0 0 var(--u) var(--node-rim), var(--surface-shadow, 0 3px 8px rgb(0 0 0 / 0.14));
   color: var(--text-primary);
   text-align: left;
-  line-height: 1.5;
-  transition: background-color 140ms var(--ease);
+  line-height: 1.45;
+  transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 .baton-card.is-full {
-  min-height: 176px;
-  padding: 12px 16px 8px;
+  --node-inset: 14px;
+  --node-bottom: 8px;
+  min-height: 182px;
+  gap: 5px;
+  padding-top: 12px;
   justify-content: flex-start;
-  gap: 4px;
 }
 .baton-card.is-tiny {
-  padding-inline: 16px;
+  --node-inset: 16px;
   gap: 8px;
 }
 
-.baton-card:hover {
-  --rim: rgba(240, 242, 246, 0.3);
-  background: #212226;
+.baton-card:is([data-kind='code_sandbox'], [data-kind='tool_call']) {
+  --node-ink: var(--sem-gemini);
 }
-.baton-card.is-selected,
-.react-flow__node:focus-visible .baton-card {
-  --rim: var(--accent);
-  background: #232427;
+.baton-card:is([data-kind='llm_expert'], [data-kind='model_arena'], [data-kind='prompt_template']) {
+  --node-ink: var(--sem-critic);
+}
+.baton-card:is([data-kind='input'], [data-kind='merge']) {
+  --node-ink: var(--sem-positive);
+}
+.baton-card:is([data-kind='critic_gate'], [data-kind='human_checkpoint']) {
+  --node-ink: var(--sem-warning);
+}
+
+@media (hover: hover) {
+  .baton-card:hover {
+    --node-bg: var(--bg-raised);
+    --node-rim: color-mix(in srgb, var(--text-secondary) 42%, var(--border-strong));
+  }
 }
 .baton-card[data-status='passed'] {
-  --state-ink: #7bd6b0;
+  --state-ink: var(--sem-positive);
 }
 .baton-card[data-status='cached'] {
-  --state-ink: #96bfff;
-}
-.baton-card[data-status='stale'] {
-  --state-ink: var(--accent);
+  --state-ink: var(--sem-gemini);
 }
 .baton-card[data-status='revision_requested'] {
-  --state-ink: #c0afee;
+  --state-ink: var(--sem-critic);
 }
-.baton-card[data-status='running'],
-.baton-card[data-status='waiting_human'] {
-  --rim: var(--accent);
+.baton-card:is([data-status='stale'], [data-status='waiting_human']) {
+  --state-ink: var(--sem-warning);
+}
+.baton-card[data-status='running'] {
   --state-ink: var(--accent);
 }
 .baton-card[data-status='failed'] {
-  --rim: #c25e5a;
-  --state-ink: #ff9991;
+  --state-ink: var(--sem-negative);
+}
+.baton-card:is([data-status='running'], [data-status='waiting_human'], [data-status='failed']) {
+  --node-rim: color-mix(in srgb, var(--state-ink) 64%, var(--border-strong));
 }
 .baton-card[data-status='skipped']:not(:hover, .is-selected) {
+  --node-bg: var(--bg-deep);
   color: var(--text-muted);
-  background: #191a1c;
 }
+.baton-card.is-selected,
+.react-flow__node:focus-visible .baton-card {
+  --node-rim: var(--stroke-focus, var(--accent));
+  --node-bg: var(--bg-surface);
+  box-shadow:
+    inset 0 0 0 calc(1.5 * var(--u)) var(--node-rim),
+    0 0 0 calc(3 * var(--u)) var(--accent-soft),
+    var(--surface-shadow, 0 3px 8px rgb(0 0 0 / 0.14));
+}
+
 .baton-card-top,
 .baton-card-state,
 .baton-details,
 .baton-card-actions,
-.baton-card-actions button {
+.baton-card-controls,
+.baton-card-controls button {
   display: flex;
   align-items: center;
-  gap: calc(6 * var(--u));
   white-space: nowrap;
 }
 .baton-card-top {
+  gap: calc(8 * var(--u));
+  min-width: 0;
   color: var(--text-secondary);
+  font-size: calc(11 * var(--u));
+  font-weight: 550;
   line-height: calc(16 * var(--u));
-  font-size: calc(12 * var(--u));
 }
-.is-full .baton-card-top {
-  height: 24px;
+.baton-kind-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(27 * var(--u));
+  height: calc(27 * var(--u));
+  border-radius: calc(8 * var(--u));
+  background: color-mix(in srgb, var(--node-ink) 15%, var(--bg-deep));
+  color: color-mix(in srgb, var(--node-ink) 84%, var(--text-primary));
 }
-.baton-card-top svg,
-.baton-card-actions svg {
-  flex-shrink: 0;
+.is-full .baton-kind-icon {
+  width: calc(30 * var(--u));
+  height: calc(30 * var(--u));
+  border-radius: calc(9 * var(--u));
+}
+.baton-kind-icon svg {
   width: calc(16 * var(--u));
   height: calc(16 * var(--u));
 }
@@ -95,37 +132,33 @@
 .baton-route > span,
 .baton-details > span:not(.baton-model-dot) {
   min-width: 0;
-  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
 .baton-model-dot,
-.baton-card-state i {
+.baton-state-dot {
   flex: none;
-  width: calc(6 * var(--u));
-  height: calc(6 * var(--u));
-  background: var(--dot);
+  width: calc(5 * var(--u));
+  height: calc(5 * var(--u));
   border-radius: 50%;
 }
-.baton-card-top > .baton-model-dot {
-  margin-left: auto;
+.baton-model-dot {
+  background: var(--dot);
+}
+.baton-state-dot {
+  background: var(--state-ink);
 }
 .baton-card-state {
-  color: var(--state-ink);
-  margin-left: auto;
+  gap: calc(5 * var(--u));
+  flex: none;
+  margin-inline-start: auto;
+  padding: calc(3 * var(--u)) calc(7 * var(--u));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--state-ink) 12%, var(--node-bg));
+  color: color-mix(in srgb, var(--state-ink) 82%, var(--text-primary));
+  font-size: calc(10 * var(--u));
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  font-size: calc(11 * var(--u));
-}
-.baton-card-state i {
-  background: currentColor;
-}
-.baton-card:is([data-status='running'], [data-status='waiting_human']) .baton-card-state i {
-  width: calc(2 * var(--u));
-  height: calc(12 * var(--u));
-  margin-inline: calc(2 * var(--u));
-  border-radius: 2px;
-  transform: rotate(32deg);
 }
 .baton-card-name,
 .baton-snippet {
@@ -136,44 +169,58 @@
   overflow-wrap: anywhere;
 }
 .baton-card-name {
-  font-size: calc(13 * var(--u));
-  line-height: calc(18 * var(--u));
-  font-weight: 500;
+  font-size: calc(15 * var(--u));
+  line-height: calc(19 * var(--u));
+  font-weight: 640;
+  letter-spacing: -0.014em;
   text-wrap: balance;
 }
 .baton-card.is-full .baton-card-name {
-  font-size: calc(14 * var(--u));
-  line-height: 24px;
+  font-size: calc(17 * var(--u));
+  line-height: calc(22 * var(--u));
   -webkit-line-clamp: 1;
   text-wrap: nowrap;
   text-overflow: ellipsis;
 }
 .baton-details {
-  font-size: 12px;
+  gap: 5px;
   color: var(--text-secondary);
-  font-family: var(--font-mono);
-  line-height: 20px;
+  font-size: 11px;
+  line-height: 15px;
 }
-.baton-details > span:last-child {
-  margin-left: auto;
-  max-width: 34%;
+.baton-card-domain {
   color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+.baton-card-domain:not(:first-child) {
+  margin-inline-start: auto;
+  max-width: 45%;
+}
+.baton-card-preview {
+  min-width: 0;
+}
+.baton-card[data-kind='code_sandbox'] .baton-card-preview {
+  padding: 4px 7px;
+  border-radius: 7px;
+  background: var(--bg-deep);
+  font-family: var(--font-mono);
 }
 .baton-snippet {
-  font-size: 12px;
-  line-height: 18px;
-  max-height: 36px;
+  font-size: 11px;
+  line-height: 15px;
   color: var(--text-secondary);
   white-space: pre-wrap;
 }
 .baton-card[data-status='failed'] .baton-snippet {
   color: var(--state-ink);
 }
+
 .baton-card .react-flow__handle.baton-port {
-  width: calc(8 * var(--u));
-  height: calc(8 * var(--u));
-  border: calc(1.5 * var(--u)) solid #888d96;
-  background: #191a1d;
+  /* Larger hit areas should not reverse near-adjacent forward edges at low zoom. */
+  width: min(calc(7 * var(--u)), 12px);
+  height: min(calc(7 * var(--u)), 12px);
+  border: calc(1.5 * var(--u)) solid var(--canvas-edge, var(--text-muted));
+  background: var(--node-bg);
 }
 .baton-card .baton-port::before {
   content: '';
@@ -182,46 +229,46 @@
 }
 .baton-card .react-flow__handle.baton-port:is(:hover, .connectingfrom, .connectingto),
 .baton-card .baton-route[data-picked='true'] .baton-port {
-  background: var(--accent);
   border-color: var(--accent);
+  background: var(--accent);
 }
 .baton-routes {
-  margin: 4px -20px 4px 0;
+  margin: 2px calc(-1 * var(--node-inset)) 2px 0;
   font-size: calc(12 * var(--u));
   color: var(--text-secondary);
-}
-.is-full .baton-routes {
-  margin-right: -16px;
-}
-.is-tiny .baton-routes {
-  margin-right: -16px;
 }
 .baton-route {
   display: flex;
   position: relative;
   align-items: center;
   justify-content: flex-end;
-  height: calc(24 * var(--u));
+  min-height: calc(24 * var(--u));
   padding-right: calc(12 * var(--u));
   border-top: 1px solid var(--border-hairline);
 }
 .baton-route[data-picked='true'] {
   color: var(--accent);
+  font-weight: 600;
 }
 
-/* The compact action bar is outside the card body so node text and connections
-   stay in place while a node is selected or focused. */
+/* Compact controls float below the card to keep its position and handles stable. */
 .baton-card-actions {
-  width: 100%;
-  margin-top: auto;
-  padding-top: 8px;
-  border-top: 1px solid var(--border-hairline);
-  font-size: calc(12 * var(--u));
-  color: var(--text-muted);
   justify-content: flex-end;
+  gap: 6px;
+  margin-top: auto;
+  color: var(--text-muted);
+  font-size: calc(11 * var(--u));
+}
+.is-full .baton-card-actions {
+  margin-inline: calc(1px - var(--node-inset));
+  margin-bottom: calc(1px - var(--node-bottom));
+  padding: 6px 8px 7px 12px;
+  border-top: 1px solid var(--border-hairline);
+  border-radius: 0 0 calc(var(--node-radius) - 1px) calc(var(--node-radius) - 1px);
+  background: color-mix(in srgb, var(--bg-canvas) 58%, var(--bg-surface));
 }
 .baton-card-usage {
-  margin-right: auto;
+  margin-inline-end: auto;
   font-variant-numeric: tabular-nums;
 }
 .baton-card:not(.is-full) .baton-card-actions {
@@ -230,70 +277,88 @@
   left: 50%;
   transform: translateX(-50%);
   width: max-content;
-  gap: 0;
-  padding: calc(4 * var(--u)) 0 0;
-  border: 0;
+  padding-top: calc(5 * var(--u));
   opacity: 0;
   pointer-events: none;
-  transition: opacity 140ms var(--ease);
+  transition: opacity var(--dur-fast) var(--ease);
 }
 .baton-card:not(.is-full):is(:hover, :focus-within, .is-selected) .baton-card-actions {
   opacity: 1;
   pointer-events: auto;
 }
-.baton-card-actions button {
-  border-radius: calc(6 * var(--u));
-  padding: 0 calc(8 * var(--u));
+.baton-card-controls {
+  flex: none;
+  gap: 1px;
+  padding: 2px;
+  border: 1px solid var(--border-hairline);
+  border-radius: calc(8 * var(--u));
+  background: var(--bg-surface);
+}
+.baton-card-controls button {
+  gap: calc(4 * var(--u));
   height: calc(24 * var(--u));
-  background: #292b30;
+  padding: 0 calc(5 * var(--u));
   border: 0;
-  cursor: pointer;
+  border-radius: calc(5 * var(--u));
+  background: transparent;
   color: var(--text-secondary);
+  cursor: pointer;
   font: inherit;
   line-height: 1;
-  transition:
-    color 140ms var(--ease),
-    background-color 140ms var(--ease);
+  transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
-.is-full .baton-card-actions button {
-  height: 28px;
+.baton-card-controls button svg {
+  width: calc(13 * var(--u));
+  height: calc(13 * var(--u));
+  flex: none;
 }
-.baton-card:not(.is-full) .baton-card-actions button:not(:first-child) {
-  border-left: 1px solid var(--border-hairline);
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-.baton-card:not(.is-full) .baton-card-actions button:not(:last-child) {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-.baton-card-actions button:disabled {
+.baton-card-controls button:disabled {
   cursor: default;
-  opacity: 0.58;
+  opacity: 0.6;
 }
-.baton-card-actions button:enabled:hover {
+.baton-card-controls button:enabled:hover {
   color: var(--text-primary);
-  background: #383a3f;
+  background: var(--bg-hover);
 }
-.baton-card-actions button:focus-visible {
-  outline: calc(2 * var(--u)) solid var(--accent);
+.baton-card-controls button:enabled:active {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.baton-card-controls button:focus-visible {
+  outline: calc(2 * var(--u)) solid var(--stroke-focus, var(--accent));
   outline-offset: 0;
 }
 
-.baton-link {
-  transition: color 140ms var(--ease);
+.baton-card.is-tight {
+  min-height: 124px;
+  padding-block: 8px;
+  gap: 4px;
 }
-.baton-link:hover,
-.baton-link:focus-within,
+.baton-card.is-tight .baton-card-name {
+  -webkit-line-clamp: 1;
+}
+.baton-card:is(.is-tight, .is-tiny) .baton-card-actions {
+  display: none;
+}
+.baton-card.is-tiny .baton-card-name {
+  font-size: calc(12 * var(--u));
+  line-height: calc(16 * var(--u));
+}
+
+.baton-link {
+  color: var(--link-ink);
+  transition: color var(--dur-fast) var(--ease);
+}
+.baton-link:is(:hover, :focus-within, .is-selected),
 .react-flow__edge:focus-visible .baton-link {
-  color: var(--accent) !important;
+  color: var(--accent);
 }
 .baton-link-label {
   font-size: 11px;
-  letter-spacing: 0;
+  font-weight: 550;
   fill: var(--text-secondary);
   stroke: var(--bg-canvas);
-  stroke-width: 6px;
+  stroke-width: 5px;
   stroke-linejoin: round;
   paint-order: stroke;
 }
@@ -302,9 +367,9 @@
   cursor: pointer;
   pointer-events: none;
   opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
 }
-.baton-link:is(:hover, :focus-within) .baton-link-insert,
-.react-flow__edge.selected .baton-link-insert {
+.baton-link:is(:hover, :focus-within, .is-selected) .baton-link-insert {
   opacity: 1;
   pointer-events: all;
 }
@@ -316,38 +381,11 @@
 }
 @keyframes baton-forward {
   to {
-    stroke-dashoffset: -24;
+    stroke-dashoffset: var(--link-travel);
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .react-flow__edge .baton-link.is-live .react-flow__edge-path {
     animation: none;
   }
-  .baton-card,
-  .baton-card-actions,
-  .baton-card-actions button,
-  .baton-link {
-    transition: none;
-  }
-}
-
-.baton-card.is-tight {
-  min-height: 124px;
-  padding-block: 8px;
-  gap: 4px;
-}
-.baton-card.is-tight .baton-card-name {
-  -webkit-line-clamp: 1;
-}
-/* Closely spaced and zoomed-out cards use the inspector for their actions.
-   Keep the entire card, including the name, available for selection. */
-.baton-card:is(.is-tight, .is-tiny) .baton-card-actions {
-  display: none;
-}
-.baton-card.is-tiny .baton-card-top {
-  font-size: calc(11 * var(--u));
-}
-.baton-card.is-tiny .baton-card-name {
-  font-size: calc(12 * var(--u));
-  line-height: calc(16 * var(--u));
 }

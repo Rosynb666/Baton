@@ -88,14 +88,14 @@ export function linkState(e: WorkflowEdge, states: Record<string, NodeRunState>)
       ? from?.status === 'revision_requested' && to?.status === 'running'
       : ready && to?.status === 'running');
   const stroke = off
-    ? '#383b41'
+    ? 'var(--canvas-edge-muted)'
     : live
-      ? '#efb360'
+      ? 'var(--accent)'
       : e.is_feedback
-        ? '#a496ba'
+        ? 'var(--sem-critic)'
         : ready && to?.status && ['passed', 'cached', 'waiting_human'].includes(to.status)
-          ? '#64bd9a'
-          : '#686b72';
+          ? 'var(--sem-positive)'
+          : 'var(--canvas-edge)';
   return { live, stroke };
 }
 

@@ -2,7 +2,8 @@
 dialog.baton-modal {
   --panel-width: 680px;
   --panel-height: calc(100dvh - 64px);
-  --panel-space: 24px;
+  --panel-space: 28px;
+  --dialog-radius: 24px;
   position: fixed;
   inset: 0;
   margin: auto;
@@ -10,18 +11,42 @@ dialog.baton-modal {
   max-width: 100%;
   max-height: var(--panel-height);
   border: none;
-  border-radius: var(--r-panel);
-  background: transparent;
+  border-radius: var(--dialog-radius);
+  background: var(--bg-surface);
   color: var(--text-primary);
-  color-scheme: dark;
+  box-shadow:
+    0 0 0 1px var(--border-strong),
+    var(--elevation-shadow, 0 20px 64px rgb(12 16 27 / 0.24));
   font: inherit;
   overflow: hidden;
   text-align: left;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
+.baton-modal[open] {
+  animation: baton-dialog-enter var(--dur-med) var(--ease) both;
+}
 .baton-modal::backdrop {
-  background: rgb(5 6 7 / 0.68);
+  background: var(--modal-backdrop, rgb(22 27 40 / 0.34));
+  animation: baton-scrim-enter var(--dur-med) var(--ease) both;
+}
+@keyframes baton-dialog-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes baton-scrim-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 .baton-modal.dialog-workflows {
   --panel-width: 600px;
@@ -44,8 +69,10 @@ dialog.baton-modal {
   width: 100%;
   max-height: var(--panel-height);
   background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
+  border: 0;
+  border-radius: inherit;
   box-shadow: none;
+  animation: none;
 }
 .baton-modal:is(.dialog-library, .dialog-viewer) > .modal-card {
   height: min(88dvh, var(--panel-height));
@@ -55,8 +82,18 @@ dialog.baton-modal {
 }
 .baton-modal .modal-header {
   align-items: center;
-  padding: 20px var(--panel-space);
-  gap: 12px;
+  padding: 23px var(--panel-space) 20px;
+  gap: 16px;
+}
+.baton-modal .modal-header > .btn-icon {
+  width: 34px;
+  height: 34px;
+  border-color: transparent;
+  border-radius: 50%;
+  background: var(--bg-raised);
+}
+.baton-modal .modal-header > .btn-icon:hover:not(:disabled) {
+  background: var(--bg-hover);
 }
 .baton-modal .dialog-heading {
   flex: 1 1 0;
@@ -69,28 +106,31 @@ dialog.baton-modal {
   white-space: nowrap;
 }
 .baton-modal .modal-title {
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.5;
+  font-size: 23px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: 1.3;
 }
 .baton-modal .modal-subtitle {
   color: var(--text-secondary);
-  margin-top: 4px;
+  margin-top: 5px;
   font-size: 13px;
 }
 .baton-modal .modal-body {
   min-height: 0;
-  gap: 20px;
+  gap: 22px;
   padding: var(--panel-space);
   overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 .baton-modal .modal-body > * {
   flex-shrink: 0;
 }
 .baton-modal .modal-footer {
-  padding: 16px var(--panel-space);
+  padding: 15px var(--panel-space);
   flex-wrap: wrap;
   align-items: center;
+  background: var(--bg-deep);
 }
 .baton-modal :is(.dialog-actions, .dialog-row, .viewer-tabs, .arena-col-head, .bar-meta) {
   display: flex;
@@ -110,9 +150,14 @@ dialog.baton-modal {
 }
 .baton-modal .section-block,
 .baton-modal .surface-card {
-  padding: 16px;
+  padding: 18px;
   gap: 16px;
-  background: var(--bg-deep);
+  border-radius: 16px;
+  background: var(--bg-canvas);
+}
+.baton-modal .section-title {
+  font-size: 15px;
+  font-weight: 650;
 }
 .baton-modal .field-row {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -134,7 +179,8 @@ dialog.baton-modal {
   min-width: 0;
 }
 .baton-modal .field label {
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 600;
 }
 .baton-modal :is(.text-input, .textarea-input, .select-input) {
   font-size: 13px;
@@ -142,13 +188,25 @@ dialog.baton-modal {
   width: 100%;
   max-width: 100%;
   line-height: 1.6;
+  background: var(--bg-field, var(--bg-raised));
+  border-color: var(--border-hairline);
+}
+.baton-modal :is(.text-input, .select-input) {
+  height: 40px;
+}
+.baton-modal :is(.text-input, .textarea-input, .select-input):hover {
   border-color: var(--border-strong);
+}
+.baton-modal :is(.text-input, .textarea-input, .select-input):focus {
+  border-color: var(--border-focus);
+  background: var(--bg-surface);
 }
 .baton-modal .select-input {
   text-overflow: ellipsis;
 }
 .baton-modal .textarea-input {
-  min-height: 72px;
+  min-height: 76px;
+  padding: 10px 12px;
 }
 .baton-modal :is(input, textarea)::placeholder {
   color: var(--text-muted);
@@ -170,28 +228,61 @@ dialog.baton-modal {
   font: inherit;
   color: var(--text-secondary);
 }
-.baton-modal .agent-card.active {
-  border-color: var(--border-strong);
-  box-shadow: inset 3px 0 var(--accent);
+.baton-modal .agent-card strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.baton-modal .agent-card:is(.active, [aria-pressed='true']) {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+  box-shadow: none;
 }
 .baton-modal :is(.agent-card, .viewer-tab, .btn, select, input, textarea, summary, button):focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--stroke-focus, var(--accent));
   outline-offset: 2px;
+}
+.baton-modal :is(.text-input, .textarea-input, .select-input):focus-visible {
+  outline-offset: -1px;
 }
 .baton-modal .callout {
   padding: 12px;
+  background: var(--bg-raised);
+}
+.baton-modal .callout-ok {
+  background: var(--sem-positive-soft);
+  border-color: color-mix(in srgb, var(--sem-positive) 25%, transparent);
+}
+.baton-modal .callout-danger {
+  color: var(--sem-negative);
+  background: var(--sem-negative-soft);
+  border-color: color-mix(in srgb, var(--sem-negative) 25%, transparent);
 }
 .baton-modal .count-meta {
   font-family: var(--font-sans);
   font-size: 12px;
 }
 .baton-modal .viewer-tab {
-  height: 32px;
+  height: 34px;
   gap: 8px;
   white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+.baton-modal .viewer-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.baton-modal .viewer-tab.active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-hairline);
+  box-shadow: var(--surface-shadow, none);
 }
 .baton-modal .viewer-tabs {
-  padding: 8px var(--panel-space);
+  padding: 9px var(--panel-space);
+  background: var(--bg-deep);
 }
 .baton-modal .modal-body > .md-surface {
   width: min(100%, 80ch);
@@ -205,6 +296,17 @@ dialog.baton-modal {
 .baton-modal .md-surface > * {
   max-width: 100%;
   min-width: 0;
+}
+.baton-modal :is(.md-code-block, .diff-box, .output-pre) {
+  background: var(--bg-code);
+}
+.baton-modal .diff-add {
+  background: var(--sem-positive-soft);
+  color: var(--sem-positive);
+}
+.baton-modal .diff-del {
+  background: var(--sem-negative-soft);
+  color: var(--sem-negative);
 }
 .baton-modal .arena-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 304px), 1fr));
@@ -227,13 +329,19 @@ dialog.baton-modal {
   font-family: var(--font-mono);
 }
 .baton-modal .kpi-card {
-  padding: 16px;
-  background: var(--bg-raised);
-  border: 0;
+  padding: 17px 16px;
+  gap: 6px;
+  background: var(--bg-canvas);
+  border-radius: 16px;
 }
 .baton-modal .kpi-label {
   color: var(--text-secondary);
   font-size: 12px;
+}
+.baton-modal .kpi-value {
+  font-size: clamp(18px, 2.5vw, 24px);
+  line-height: 1.25;
+  letter-spacing: -0.025em;
 }
 .baton-modal .bar-track {
   height: 4px;
@@ -271,7 +379,8 @@ dialog.baton-modal {
 }
 .baton-modal .goal-examples .btn[aria-pressed='true'] {
   color: var(--accent);
-  border-color: var(--border-focus);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
 }
 .baton-modal .workflow-tools {
   display: grid;
@@ -292,16 +401,17 @@ dialog.baton-modal {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 12px;
-  border-radius: var(--r-control);
+  padding: 14px;
+  border-radius: 12px;
   border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
 }
 .baton-modal.dialog-history .modal-body {
   gap: 8px;
 }
 .baton-modal .history-row[aria-current] {
-  background: var(--bg-raised);
-  box-shadow: inset 3px 0 var(--accent);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
 }
 .baton-modal .binding-row {
   display: grid;
@@ -320,9 +430,10 @@ dialog.baton-modal {
 .baton-modal .library-search {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 0.5fr);
-  padding: 16px var(--panel-space);
+  padding: 12px var(--panel-space);
   gap: 12px;
   border-bottom: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
 }
 .baton-modal .query-field {
   position: relative;
@@ -355,15 +466,15 @@ dialog.baton-modal {
   overscroll-behavior: contain;
 }
 .baton-modal .library-items {
-  gap: 4px;
-  padding: 12px;
+  gap: 3px;
+  padding: 12px 10px;
   border-right: 1px solid var(--border-hairline);
   background: var(--bg-deep);
 }
 .baton-modal .library-items .agent-card {
-  padding: 12px;
+  padding: 10px 12px;
   gap: 4px;
-  border-radius: var(--r-control);
+  border-radius: 10px;
   flex-shrink: 0;
 }
 .baton-modal .library-items .agent-card:not(.active, :hover) {
@@ -371,7 +482,7 @@ dialog.baton-modal {
   border-color: transparent;
 }
 .baton-modal .library-editor {
-  gap: 16px;
+  gap: 18px;
   padding: var(--panel-space);
   padding-bottom: 0;
 }
@@ -393,7 +504,8 @@ dialog.baton-modal {
 }
 @media (max-width: 800px) {
   dialog.baton-modal {
-    --panel-space: 16px;
+    --panel-space: 18px;
+    --dialog-radius: 20px;
     --panel-height: calc(100dvh - 32px);
     width: calc(100vw - 32px);
   }
@@ -441,7 +553,7 @@ dialog.baton-modal {
     display: none;
   }
   .baton-modal .modal-title {
-    font-size: 16px;
+    font-size: 20px;
   }
   .baton-modal .modal-subtitle {
     font-size: 12px;
@@ -450,7 +562,12 @@ dialog.baton-modal {
 @media (max-width: 600px) {
   dialog.baton-modal {
     --panel-height: calc(100dvh - 16px);
+    --panel-space: 14px;
     width: calc(100vw - 16px);
+  }
+  .baton-modal .modal-header > .btn-icon {
+    width: 40px;
+    height: 40px;
   }
   .baton-modal:is(.dialog-library, .dialog-viewer) > .modal-card {
     height: var(--panel-height);
@@ -502,6 +619,12 @@ dialog.baton-modal {
     margin-left: auto;
   }
   .baton-modal .kpi-value {
+    font-size: 18px;
+  }
+}
+@media (pointer: coarse) and (max-width: 800px) {
+  .baton-modal :is(.text-input, .textarea-input, .select-input),
+  .baton-modal.dialog-generator .textarea-input {
     font-size: 16px;
   }
 }
@@ -528,7 +651,11 @@ dialog.baton-modal {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .baton-modal > .modal-card {
+  .baton-modal[open],
+  .baton-modal::backdrop {
     animation: none;
+  }
+  .baton-modal :is(.viewer-tab, .agent-card, .text-input, .textarea-input, .select-input) {
+    transition: none;
   }
 }

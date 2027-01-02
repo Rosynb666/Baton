@@ -1,6 +1,7 @@
 import { useLayoutEffect, type CSSProperties } from 'react';
 import { Handle, Position, useStore, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
 import {
+  ArrowRight,
   Braces,
   Columns2,
   Cpu,
@@ -9,6 +10,7 @@ import {
   GitMerge,
   Layers,
   Maximize2,
+  Play,
   ShieldCheck,
   Terminal,
   UserCheck,
@@ -105,11 +107,11 @@ function caption(node: WorkflowNode, compact: boolean) {
 function modelDot(node: WorkflowNode) {
   if (node.kind !== 'llm_expert' && node.kind !== 'critic_gate') return;
   const id = node.config.model ?? '';
-  if (/claude|opus/i.test(id)) return '#e19672';
-  if (/gemini|carbon/i.test(id)) return '#88aefa';
-  if (/gpt|codex/i.test(id)) return '#69c5a1';
-  if (/deepseek/i.test(id)) return '#9d9bf1';
-  return '#acb0b8';
+  if (/claude|opus/i.test(id)) return 'var(--sem-claude)';
+  if (/gemini|carbon/i.test(id)) return 'var(--sem-gemini)';
+  if (/gpt|codex/i.test(id)) return 'var(--sem-gpt)';
+  if (/deepseek/i.test(id)) return 'var(--sem-critic)';
+  return 'var(--text-muted)';
 }
 
 function summary(node: WorkflowNode, run?: NodeRunState) {
@@ -157,7 +159,7 @@ export function HarnessNodeCard({ data, selected }: NodeProps) {
   }, [id, portKey, refresh, full, unit]);
 
   const choice = (run?.output?.structured_data as { selected_handle?: string } | null)?.selected_handle;
-  const showStatus = full || status !== 'idle';
+  const showStatus = status !== 'idle';
   const blocked = runLocked || active;
   const style = {
     '--u': `${unit}px`,
@@ -179,18 +181,20 @@ export function HarnessNodeCard({ data, selected }: NodeProps) {
   return (
     <div
       className={`baton-card ${full ? 'is-full' : tiny ? 'is-tiny' : 'is-compact'}${selected ? ' is-selected' : ''}${tightRow ? ' is-tight' : ''}`}
+      data-kind={kind}
       data-status={status}
       style={style}
       title={`${label} · ${note}\n${title} · ${caption(node, false)}\n${id}`}
     >
       {kind !== 'input' && <Handle type="target" position={Position.Left} className="baton-port" />}
       <div className="baton-card-top">
-        <Icon size={16} strokeWidth={1.5} aria-hidden />
+        <span className="baton-kind-icon">
+          <Icon size={16} strokeWidth={1.8} aria-hidden />
+        </span>
         {(!tiny || !showStatus) && <span className="baton-caption">{full ? title : meta}</span>}
-        {dot && !full && !showStatus && <span className="baton-model-dot" />}
         {showStatus && (
           <span className="baton-card-state">
-            <i aria-hidden />
+            <span className="baton-state-dot" aria-hidden />
             {note}
           </span>
         )}
@@ -223,12 +227,22 @@ export function HarnessNodeCard({ data, selected }: NodeProps) {
           <Handle type="source" position={Position.Right} className="baton-port" />
           {full && (
             <>
-              <div className="baton-details">
-                {dot && <span className="baton-model-dot" />}
-                <span title={meta}>{meta}</span>
-                <span title={node.domain_tag || id}>{node.domain_tag || id}</span>
-              </div>
-              {preview && <div className="baton-snippet">{preview}</div>}
+              {(meta !== title || node.domain_tag) && (
+                <div className="baton-details">
+                  {dot && <span className="baton-model-dot" aria-hidden />}
+                  {meta !== title && <span title={meta}>{meta}</span>}
+                  {node.domain_tag && (
+                    <span className="baton-card-domain" title={node.domain_tag}>
+                      {node.domain_tag}
+                    </span>
+                  )}
+                </div>
+              )}
+              {preview && (
+                <div className="baton-card-preview">
+                  <div className="baton-snippet">{preview}</div>
+                </div>
+              )}
             </>
           )}
         </>
@@ -242,32 +256,36 @@ export function HarnessNodeCard({ data, selected }: NodeProps) {
             {metrics}
           </span>
         )}
-        {(run?.output || run?.streaming_text) && onOpenViewer && (
+        <div className="baton-card-controls">
+          {(run?.output || run?.streaming_text) && onOpenViewer && (
+            <button
+              type="button"
+              title="阅读产物与对比"
+              aria-label="阅读产物与对比"
+              onClick={() => onOpenViewer(id)}
+            >
+              <Maximize2 size={14} strokeWidth={1.8} aria-hidden />
+            </button>
+          )}
           <button
             type="button"
-            title="阅读产物与对比"
-            aria-label="阅读产物与对比"
-            onClick={() => onOpenViewer(id)}
+            disabled={blocked}
+            title={blocked ? '请先处理当前运行' : '仅运行此节点，复用上游结果'}
+            onClick={() => onRunSingle(id)}
           >
-            <Maximize2 size={16} strokeWidth={1.5} />
+            <Play size={13} strokeWidth={1.8} aria-hidden />
+            单跑
           </button>
-        )}
-        <button
-          type="button"
-          disabled={blocked}
-          title={blocked ? '请先处理当前运行' : '仅运行此节点，复用上游结果'}
-          onClick={() => onRunSingle(id)}
-        >
-          单跑
-        </button>
-        <button
-          type="button"
-          disabled={blocked}
-          title={blocked ? '请先处理当前运行' : '从此节点开始运行下游'}
-          onClick={() => onRunFromHere(id)}
-        >
-          续跑
-        </button>
+          <button
+            type="button"
+            disabled={blocked}
+            title={blocked ? '请先处理当前运行' : '从此节点开始运行下游'}
+            onClick={() => onRunFromHere(id)}
+          >
+            <ArrowRight size={14} strokeWidth={1.8} aria-hidden />
+            续跑
+          </button>
+        </div>
       </div>
     </div>
   );
