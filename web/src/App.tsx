@@ -252,11 +252,11 @@ export default function App() {
     const previous = beforeTrayResize.current;
     beforeTrayResize.current = null;
     if (!previous || previous.graph !== flow.current || !canvas.current) return;
-    // Keep the same point at the center of the space left for the canvas.
+    // Compensate in the same frame as the layout change, including rapid toggles.
     const offset = (canvas.current.clientHeight - previous.height) / 2;
     if (!offset) return;
     const viewport = previous.graph.getViewport();
-    void previous.graph.setViewport({ ...viewport, y: viewport.y + offset }, { duration: motionTime() });
+    void previous.graph.setViewport({ ...viewport, y: viewport.y + offset }, { duration: 0 });
   }, [tray]);
 
   const detachRun = useCallback(() => {
